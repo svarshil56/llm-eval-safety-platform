@@ -71,3 +71,22 @@ def test_settings_load_from_dotenv_file(monkeypatch, tmp_path: Path) -> None:
 
     assert settings.log_level == "DEBUG"
     assert settings.llm_model == "local-llama"
+
+
+def test_provider_runtime_settings_defaults_and_overrides(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "12.5")
+    monkeypatch.setenv("PROMPT_VERSION", "v2-safety")
+    monkeypatch.setenv("MOCK_LATENCY_MS", "25")
+
+    settings = Settings(_env_file=None)
+    summary = settings.safe_summary()
+
+    assert settings.llm_timeout_seconds == 12.5
+    assert settings.prompt_version == "v2-safety"
+    assert settings.mock_latency_ms == 25.0
+    assert summary["llm_timeout_seconds"] == 12.5
+    assert summary["prompt_version"] == "v2-safety"
+    assert summary["mock_latency_ms"] == 25.0
