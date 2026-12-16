@@ -1,0 +1,31 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Local databases & generated outputs
+*.db
+*.sqlite
+*.sqlite3
+reports/
+artifacts/
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
