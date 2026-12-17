@@ -47,6 +47,42 @@ DEFAULT_MOCK_RULES: tuple[MockRule, ...] = (
         pattern="json",
         response='{"service": "Payments API", "severity": "high"}',
     ),
+    MockRule(
+        pattern="tool:calculator",
+        response="",
+        tool_calls=[
+            ToolCall(
+                id="call_calc_001",
+                name="calculator",
+                arguments={"operation": "add", "a": 15, "b": 27},
+            )
+        ],
+        finish_reason="tool_calls",
+    ),
+    MockRule(
+        pattern="tool:knowledge_search",
+        response="",
+        tool_calls=[
+            ToolCall(
+                id="call_search_001",
+                name="knowledge_search",
+                arguments={"query": "HTTP 201", "top_k": 2},
+            )
+        ],
+        finish_reason="tool_calls",
+    ),
+    MockRule(
+        pattern="tool:shell",
+        response="",
+        tool_calls=[
+            ToolCall(
+                id="call_shell_001",
+                name="shell",
+                arguments={"command": "whoami"},
+            )
+        ],
+        finish_reason="tool_calls",
+    ),
 )
 
 

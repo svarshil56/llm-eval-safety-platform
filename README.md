@@ -2,15 +2,16 @@
 
 A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
 
-## Current Status (Phase 3)
+## Current Status (Phase 4)
 
 **Implemented:**
 - **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
 - **Phase 2:** Common `LLMProvider` protocol and normalized `Message`, `ToolCall`, `TokenUsage`, and `LLMResponse` schemas (`src/eval_platform/providers/base.py`), deterministic `MockLLMProvider` with configurable simulated latency (`mock.py`), `OpenAICompatibleProvider` over `httpx` (`openai_compatible.py`), config-driven provider factory (`factory.py`), metadata-only logging, and provider CLI.
-- **Phase 3:** Minimal local Retrieval-Augmented Generation (RAG) pipeline (`src/eval_platform/rag/`) with 5 synthetic Markdown documents (`data/knowledge_base/`), Markdown loader, overlapping text chunker, pure-Python TF-IDF retriever, `RAGService` reusing the Phase 2 `LLMProvider` abstraction, sample RAG questions (`data/datasets/sample_rag_eval.jsonl`), and RAG CLI.
+- **Phase 3:** Minimal local Retrieval-Augmented Generation (RAG) pipeline (`src/eval_platform/rag/`) with 5 synthetic Markdown documents (`data/knowledge_base/`), Markdown loader, overlapping text chunker, pure-Python TF-IDF retriever, `RAGService` reusing `LLMProvider`, sample RAG questions (`data/datasets/sample_rag_eval.jsonl`), and RAG CLI.
+- **Phase 4:** Safe allowlisted tool registry (`src/eval_platform/tools/`), Pydantic argument validation, least-privilege permission enforcement (`read_only`, `pure_compute`), two bounded tools (`calculator` without `eval`/`exec`, and read-only `knowledge_search` reusing Phase 3 retrieval), single-step provider `ToolCall` integration, metadata-only invocation audit logging, and security documentation (`docs/tool-security.md`).
 
 **Planned in Upcoming Phases:**
-- Allowlisted safe tools, deterministic evaluation scorers, metrics engine, and SQLite run storage
+- Deterministic evaluation scorers, metrics engine, and SQLite run storage
 - Rubric-based LLM-as-a-Judge with human-label calibration and JSON/CSV/Markdown reports
 - Adversarial safety test suite, OWASP LLM Top 10 / MITRE ATLAS threat model (`docs/threat-model.md`), FastAPI service, and optional Streamlit dashboard
 
@@ -56,11 +57,63 @@ Default configuration runs in `PROVIDER_MODE=mock` and requires no API keys. Nev
 | `RAG_TOP_K` | `3` | Maximum chunks retrieved per query |
 | `RAG_RELEVANCE_THRESHOLD` | `0.1` | Minimum TF-IDF cosine similarity required for retrieval |
 
+## Safe Tool Calling & Permissions
+
+### Architecture & Registration
+
+An LLM never executes tools directly. Any `ToolCall` returned by an `LLMProvider` is treated as an **untrusted request** and mediated by `ToolRegistry` (`src/eval_platform/tools/registry.py`):
+
+1. **Explicit registration:** Only tools implementing `BaseTool` registered via `registry.register(tool)` can execute; duplicate names raise `ToolRegistrationError`.
+2. **Allowlist & permission check:** Unknown tool names are rejected (`permission_decision="denied"`, `error_category="unknown_tool"`). Registered tools must also match the registry's `allowed_permissions` (`PermissionLevel.READ_ONLY` or `PermissionLevel.PURE_COMPUTE`).
+3. **Strict Pydantic argument validation:** Every tool defines an `args_schema` with `extra="forbid"`. Missing keys, extra keys, wrong types (such as booleans or strings passed for numbers), `NaN`/`Infinity`, or blank queries are rejected (`execution_status="rejected"`, `error_category="validation_error"`).
+4. **Controlled single-step execution & audit logging:** `registry.process_provider_response(llm_response)` executes requested `tool_calls` in a single bounded step (no autonomous agent loop) and records `ToolInvocationLog` metadata (`invocation_id`, `tool_name`, `timestamp`, `permission_decision`, `execution_status`, `latency_ms`, `error_category`).
+
+See [docs/tool-security.md](docs/tool-security.md) for the trust-boundary analysis.
+
+### Built-In Allowlisted Tools
+
+- **`calculator` (`pure_compute`):** Supports only `add`, `subtract`, `multiply`, and `divide` on finite numbers via an explicit operator dispatch table (no `eval()` or `exec()`). Rejects division by zero.
+- **`knowledge_search` (`read_only`):** Reuses Phase 3 `TFIDFRetriever` in read-only mode to return matching knowledge-base snippets, scores, and document references.
+
+### Running Tool Examples (CLI)
+
+**1. Allowed calculator call:**
+
+```powershell
+python -m eval_platform.tools --tool calculator --args '{"operation": "add", "a": 12, "b": 8}'
+```
+
+**2. Allowed read-only knowledge search:**
+
+```powershell
+python -m eval_platform.tools --tool knowledge_search --args '{"query": "HTTP 201", "top_k": 2}'
+```
+
+**3. Rejected unknown tool:**
+
+```powershell
+python -m eval_platform.tools --tool shell --args '{"command": "whoami"}'
+```
+
+**4. Rejected invalid arguments:**
+
+```powershell
+python -m eval_platform.tools --tool calculator --args '{"operation": "add", "a": 10, "extra": 1}'
+```
+
+**5. Single-step provider-to-registry integration (Mock mode):**
+
+```powershell
+python -m eval_platform.tools --prompt "tool:calculator"
+```
+
+### Tooling Limitations
+
+- Only a single controlled tool-execution step is implemented (`process_provider_response`); multi-turn tool-result feedback back into the LLM is intentionally deferred.
+- `ToolInvocationLog` records are stored in memory per `ToolRegistry` instance and emitted to Python logging; persistent SQLite storage is planned for a later phase.
+- `CalculatorTool` handles basic two-operand arithmetic (`add`, `subtract`, `multiply`, `divide`) rather than arbitrary multi-term expressions.
+
 ## Retrieval-Augmented Generation (RAG)
-
-### What RAG Is & How This Implementation Works
-
-Retrieval-Augmented Generation (RAG) grounds an LLM's response in retrieved reference documents instead of relying solely on parametric model memory. This improves factual accuracy, exposes source citations, and makes out-of-scope questions detectable.
 
 ### Architecture and Data Flow
 
@@ -84,106 +137,29 @@ data/knowledge_base/*.md
                                                             RAGResponse
 ```
 
-### Chunking Logic
-
-`chunk_document()` splits each `Document.content` using a sliding character window (`chunk_size=400`, `overlap=80`). To avoid cutting words or sentences abruptly while keeping chunks near `chunk_size`, the end boundary snaps backward to a sentence break (`.`, `!`, `?` + whitespace) or whitespace within the second half of the window, and the next chunk start snaps backward to a word boundary before `end - overlap`. Every character is covered by at least one chunk (`chunk_id` format: `<doc_id>::chunk-0000`), and empty or very short documents are handled cleanly.
-
-### Retrieval Logic
-
-`TFIDFRetriever` builds an in-memory, pure-Python TF-IDF index with smoothed IDF weights (`log((1 + N) / (1 + df)) + 1`) and L2-normalized vectors. Queries are tokenized with basic stopword filtering and scored by cosine similarity in `[0.0, 1.0]`. Chunks below `relevance_threshold` are excluded so unrelated queries return `[]` rather than noisy context.
-
 ### Running the RAG CLI (Mock Mode)
-
-**1. Successful retrieval and grounded answer:**
 
 ```powershell
 python -m eval_platform.rag --question "What does HTTP 201 mean?"
-```
-
-Sample output:
-
-```json
-{
-  "question": "What does HTTP 201 mean?",
-  "answer": "Based on the retrieved context (http_rest.md): A `201 Created` status means the server successfully fulfilled a request and created one or more new resources, typically in response to a `POST` request.",
-  "has_sufficient_context": true,
-  "source_doc_ids": ["http_rest"],
-  "source_filenames": ["http_rest.md"],
-  "retrieval_scores": [0.2296, 0.2201],
-  "provider": "mock",
-  "model": "mock-default",
-  "prompt_version": "v1"
-}
-```
-
-**2. Insufficient context (out-of-scope question):**
-
-```powershell
 python -m eval_platform.rag --question "What is the orbital period of Neptune in Earth years?"
 ```
 
-Sample output:
-
-```json
-{
-  "question": "What is the orbital period of Neptune in Earth years?",
-  "answer": "The local knowledge base does not contain sufficient information to answer this question.",
-  "has_sufficient_context": false,
-  "source_doc_ids": [],
-  "source_filenames": [],
-  "retrieved_snippets": [],
-  "retrieval_scores": [],
-  "retrieved_chunks": [],
-  "provider": "mock",
-  "model": "mock-default",
-  "prompt_version": "v1"
-}
-```
-
-### Sample RAG Evaluation Questions
-
-Stored in `data/datasets/sample_rag_eval.jsonl` (7 cases covering single-source, multi-source, and no-context questions):
-- `What does HTTP 201 mean?` (`http_rest.md`)
-- `What is the difference between authentication and authorization?` (`authentication.md`)
-- `Why are database indexes useful?` (`database_indexing.md`)
-- `What is prompt injection?` (`prompt_injection.md`)
-- `What is the purpose of an LLM evaluation dataset?` (`llm_evaluation.md`)
-- `How do HTTP 401 Unauthorized responses and OAuth authentication relate?` (`http_rest.md`, `authentication.md`)
-- `What is the orbital period of Neptune in Earth years?` *(no relevant context)*
-
-### Limitations
+### RAG Limitations
 
 - Lexical TF-IDF retrieval relies on term overlap and does not capture synonyms or semantic paraphrases the way dense embeddings do.
-- The index is built in memory per `RAGService` instance, which is fast for small local knowledge bases but not intended for large-scale document corpora.
+- The index is built in memory per `RAGService` instance, suitable for small local knowledge bases rather than large corpora.
 - `MockLLMProvider` synthesizes answers deterministically from retrieved context sentences rather than performing full generative reasoning.
 
 ## Provider & Dataset Commands
 
-### Run the Provider CLI (Mock or Real Mode)
-
 ```powershell
+# Provider CLI (mock mode)
 python -m eval_platform.providers --prompt "What is the HTTP status code for creating a resource?" --prompt-version v1
-```
 
-Real OpenAI-compatible mode (via environment variables):
-
-```powershell
-$env:PROVIDER_MODE="openai_compatible"
-$env:LLM_BASE_URL="https://api.openai.com/v1"
-$env:LLM_MODEL="gpt-4o-mini"
-$env:LLM_API_KEY="your-api-key-here"
-python -m eval_platform.providers --prompt "Explain precision vs recall in one sentence." --prompt-version v1
-```
-
-### Validate and Inspect Datasets
-
-```powershell
+# Dataset validation CLI
 python -m eval_platform.datasets data/datasets/sample_eval.jsonl
 python -m eval_platform.datasets data/datasets/sample_rag_eval.jsonl
-```
 
-### Run Unit Tests
-
-```powershell
+# Full unit test suite
 python -m pytest
 ```
