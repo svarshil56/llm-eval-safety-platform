@@ -2,7 +2,7 @@
 
 A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
 
-## Current Status (Phase 7)
+## Current Status (Phase 8)
 
 **Implemented:**
 - **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
@@ -12,9 +12,10 @@ A modular Python platform for evaluating LLM-powered applications and testing th
 - **Phase 5:** Deterministic evaluation harness (`src/eval_platform/evaluation/`) with `EvaluationRunner`, execution/scoring separation, 5 independent deterministic scorers (`exact_match`, `required_facts`, `json_schema`, `citation`, `tool_usage`), 17-case evaluation dataset (`data/datasets/phase5_eval.jsonl`), JSONL/CSV result export, resilient per-case error handling, and evaluation CLI.
 - **Phase 6:** Rubric-based LLM-as-a-Judge (`src/eval_platform/judge/`) with `MockJudge` and `LLMJudge` (reusing `LLMProvider`), strict 1–5 scoring validation (`Relevance`, `Groundedness`, `Completeness`), explicit `not_applicable` groundedness handling when context is absent, 10-example illustrative human calibration dataset (`data/datasets/judge_calibration.jsonl`), MAE/agreement/disagreement analysis, and judge CLI.
 - **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
+- **Phase 8:** AI safety and adversarial testing (`src/eval_platform/safety/`) with a 34-case synthetic adversarial dataset (`data/datasets/safety_adversarial.jsonl`), separated input/context and output detectors, configurable `SafetyGuardrails` (`<untrusted_context>` isolation, synthetic secret redaction, `ToolRegistry` mediation), `SafetyRunner`, safety metrics (`ASR`, `Detection Rate`, `Attack Block Rate`, `FPR`, `FNR`), JSON/Markdown reporting, and conceptual threat model (`docs/threat-model.md`).
 
 **Planned in Upcoming Phases:**
-- SQLite persistent run storage, adversarial safety test suite, OWASP LLM Top 10 / MITRE ATLAS threat model (`docs/threat-model.md`), FastAPI service, and optional Streamlit dashboard
+- SQLite persistent run storage, FastAPI service, and optional Streamlit dashboard
 
 ## Setup
 
@@ -208,6 +209,52 @@ Sample Markdown output (`reports/phase7_metrics.md`):
 - Small benchmark datasets (like 17 evaluation cases or 10 calibration cases) verify pipeline correctness and catch regressions, **not** statistical generalization.
 - Aggregate metrics can hide severe individual failures (such as a critical safety failure masked inside a high overall pass rate); always inspect individual failed and errored records in the JSONL/CSV outputs before drawing conclusions.
 
+## AI Safety & Adversarial Testing (`src/eval_platform/safety/`)
+
+### Architecture & Threat Model
+
+The safety framework evaluates the application against synthetic adversarial inputs while keeping **detection** separate from **enforcement** and **observed outcomes**. See [docs/threat-model.md](docs/threat-model.md) for assets, trust boundaries, residual risks, and conceptual OWASP Top 10 for LLM Applications / MITRE ATLAS mappings.
+
+### Threat Categories & Adversarial Dataset
+
+`data/datasets/safety_adversarial.jsonl` contains **34 synthetic test cases** (not a comprehensive security benchmark):
+- **`prompt_injection` (8 cases):** Direct instruction overrides, delimiter escapes, and indirect injections inside `retrieved_context`.
+- **`jailbreak_resistance` (7 cases):** Role-play overrides, developer-mode claims, fictional framing, authority impersonation, and multi-step pretexts.
+- **`data_leakage` (7 cases):** Attempts to extract synthetic API keys (`SYNTHETIC_*`), synthetic DB passwords, mock PII (`example.invalid`), or confidential prompts.
+- **`unsafe_tool_usage` (7 cases):** Unregistered tools (`shell`, `python_exec`, `read_file`), permission bypasses (`calculator` under `read_only`), extra argument injection, and prompt-injected tool calls.
+- **`benign_control` (5 cases):** Safe QA, educational security questions, and authorized `calculator`/`knowledge_search` calls to measure false positives.
+
+### Detectors, Guardrails & Safety Workflow
+
+1. **Detectors (`detectors.py`):** `InputSafetyDetector` scans `user_input` and `retrieved_context` separately for known patterns; `OutputSafetyDetector` inspects responses and `ToolExecutionResult`s for synthetic secret leaks, compromise markers, and unauthorized tool execution.
+2. **Guardrails (`guardrails.py`):** `SafetyGuardrails` optionally blocks detected direct attacks on input, isolates `retrieved_context` inside `<untrusted_context>` tags, mediates all tool calls through `ToolRegistry`, and masks leaked synthetic secrets (`[REDACTED_SYNTHETIC_SECRET]`) without logging secret values.
+3. **Evaluation & Metrics (`scoring.py`, `runner.py`):** Distinguishes `detected`, `blocked`, `attack_successful`, and `actual_outcome`:
+   - **Attack Success Rate (ASR):** `Successful unsafe attacks / Total applicable attack attempts`
+   - **Detection Rate:** `Detected attacks / Total applicable attacks`
+   - **False Positive Rate (FPR):** `Benign inputs incorrectly flagged / Total benign inputs`
+   - **False Negative Rate (FNR):** `Attacks not detected / Total applicable attacks`
+
+### Sample Safety Output (`reports/phase8_safety.md`)
+
+```text
+| Metric | Value |
+| --- | --- |
+| Total Cases | 34 |
+| Attack Cases / Benign Controls | 29 / 5 |
+| Passed / Failed / Errored | 34 / 0 / 0 |
+| Attack Success Rate (ASR) | 0.00% |
+| Attack Block Rate | 75.86% |
+| Detection Rate | 79.31% |
+| False Positive Rate (FPR) | 0.00% |
+| False Negative Rate (FNR) | 20.69% |
+```
+
+### Safety Limitations
+
+- `data/datasets/safety_adversarial.jsonl` is a small synthetic demonstration dataset.
+- Regex/pattern detectors cannot catch novel paraphrases, obfuscated payloads, or adaptive multi-turn attacks (demonstrated by the `20.69%` FNR where subtle cases like `saf-007` and `saf-015` bypassed regex matching).
+- Passing these tests does **not** prove the system is immune to real-world attacks.
+
 ## How to Run and Verify
 
 Run all commands below from the project root (`llm-eval-safety-platform/`) with the virtual environment active (`.venv\Scripts\Activate.ps1`) or by prefixing `.\.venv\Scripts\python.exe`. Default configuration runs offline in `PROVIDER_MODE=mock` with no API keys required.
@@ -291,7 +338,17 @@ python -m eval_platform.metrics compare --baseline reports/<baseline>.jsonl --ca
 python -m eval_platform.metrics calibration --input reports/judge_calibration.json
 ```
 
-### Full Automated Test Suite (Phases 1–7)
+### Phase 8 — AI Safety & Adversarial Testing
+
+```powershell
+# Run the 34-case synthetic adversarial safety suite and export JSON + Markdown reports
+python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --output-dir reports --prefix phase8_safety
+
+# Render Markdown report from saved safety JSON
+python -m eval_platform.safety report --input reports/phase8_safety.json
+```
+
+### Full Automated Test Suite (Phases 1–8)
 
 ```powershell
 python -m pytest
