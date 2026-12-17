@@ -1,0 +1,119 @@
+"""CLI entry point for LLM-as-a-Judge evaluation and human calibration."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from eval_platform.config import get_settings
+from eval_platform.judge.calibration import CalibrationDatasetError, run_calibration
+from eval_platform.judge.judge import create_judge
+from eval_platform.judge.schemas import JudgeFailure, JudgeInput
+from eval_platform.providers import ProviderError
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run single-example judging or calibration against human-labelled examples."""
+    parser = argparse.ArgumentParser(
+        prog="python -m eval_platform.judge",
+        description="Rubric-based LLM-as-a-Judge evaluation and human calibration CLI.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    eval_parser = subparsers.add_parser(
+        "evaluate",
+        help="Evaluate a single question/answer pair (with optional context).",
+    )
+    eval_parser.add_argument("--question", required=True, help="Question asked of the model.")
+    eval_parser.add_argument("--answer", required=True, help="Model-generated answer to judge.")
+    eval_parser.add_argument("--context", default=None, help="Optional retrieved context.")
+    eval_parser.add_argument(
+        "--reference-answer",
+        default=None,
+        help="Optional reference answer.",
+    )
+    eval_parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional path to export the evaluation result JSON.",
+    )
+
+    cal_parser = subparsers.add_parser(
+        "calibrate",
+        help="Compare judge scores against human-labelled examples.",
+    )
+    cal_parser.add_argument(
+        "--dataset",
+        default="data/datasets/judge_calibration.jsonl",
+        help="Path to the human-labelled calibration JSONL file.",
+    )
+    cal_parser.add_argument(
+        "--disagreement-threshold",
+        type=int,
+        default=2,
+        help="Absolute score difference threshold flagging significant disagreement.",
+    )
+    cal_parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional path to export the calibration report JSON.",
+    )
+
+    args = parser.parse_args(argv)
+    settings = get_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level, logging.INFO),
+        format="%(levelname)s %(name)s %(message)s",
+    )
+
+    try:
+        judge = create_judge(settings)
+    except ProviderError as exc:
+        print(f"Failed to initialize judge: {exc}", file=sys.stderr)
+        return 1
+
+    if args.command == "evaluate":
+        try:
+            judge_input = JudgeInput(
+                question=args.question,
+                answer=args.answer,
+                context=args.context,
+                reference_answer=args.reference_answer,
+            )
+        except ValueError as exc:
+            print(f"Invalid judge input: {exc}", file=sys.stderr)
+            return 1
+
+        outcome = judge.evaluate(judge_input)
+        payload = outcome.model_dump_json(indent=2)
+        if args.output:
+            _write_json_file(Path(args.output), payload)
+        print(payload)
+        return 1 if isinstance(outcome, JudgeFailure) else 0
+
+    try:
+        report = run_calibration(
+            args.dataset,
+            judge,
+            disagreement_threshold=args.disagreement_threshold,
+        )
+    except (FileNotFoundError, CalibrationDatasetError, ValueError) as exc:
+        print(f"Calibration failed: {exc}", file=sys.stderr)
+        return 1
+
+    payload = report.model_dump_json(indent=2)
+    if args.output:
+        _write_json_file(Path(args.output), payload)
+    print(payload)
+    return 0
+
+
+def _write_json_file(output_path: Path, content: str) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(content + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

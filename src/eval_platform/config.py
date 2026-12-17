@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -67,3 +68,7 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Create a Settings instance from the current environment and optional .env file."""
     return Settings()
+
+
+if __name__ == "__main__":
+    print(json.dumps(get_settings().safe_summary(), indent=2))
