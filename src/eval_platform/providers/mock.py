@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -70,6 +71,7 @@ class MockLLMProvider:
         self.default_model = cleaned_model
         self.simulated_latency_ms = float(simulated_latency_ms)
         self.default_prompt_version = default_prompt_version.strip() or "v1"
+        self._has_custom_rules = rules is not None
         self.rules: tuple[MockRule, ...] = (
             tuple(rules) if rules is not None else DEFAULT_MOCK_RULES
         )
@@ -97,11 +99,24 @@ class MockLLMProvider:
             or self.default_prompt_version
         )
 
-        matched_rule = self._match_rule(messages, effective_prompt_version)
+        matched_rule = (
+            self._match_rule(messages, effective_prompt_version)
+            if self._has_custom_rules
+            else None
+        )
+        rag_answer = None if matched_rule is not None else self._synthesize_rag_response(messages)
+
+        if matched_rule is None and rag_answer is None and not self._has_custom_rules:
+            matched_rule = self._match_rule(messages, effective_prompt_version)
+
         if matched_rule is not None:
             content = matched_rule.response
             tool_calls = list(matched_rule.tool_calls)
             finish_reason = matched_rule.finish_reason
+        elif rag_answer is not None:
+            content = rag_answer
+            tool_calls = []
+            finish_reason = "stop"
         else:
             latest_text = self._extract_latest_user_text(messages)
             word_count = len(latest_text.split())
@@ -172,3 +187,80 @@ class MockLLMProvider:
             if message.role == "user":
                 return message.content
         return messages[-1].content
+
+    @classmethod
+    def _synthesize_rag_response(cls, messages: Sequence[Message]) -> str | None:
+        """Deterministically synthesize a grounded answer from structured RAG context."""
+        user_text = cls._extract_latest_user_text(messages)
+        marker = "Retrieved Context:\n"
+        question_marker = "\n\nQuestion:"
+        if marker not in user_text or question_marker not in user_text:
+            return None
+
+        context_part, question_part = user_text.split(question_marker, maxsplit=1)
+        context_body = context_part.split(marker, maxsplit=1)[1].strip()
+        question = question_part.strip()
+        if not context_body:
+            return "The provided context does not contain sufficient information to answer this question."
+
+        block_pattern = re.compile(
+            r"\[Source\s+\d+\s*\|\s*doc_id=[^\]]+\|\s*file=([^|\]]+?)\s*\|\s*score=[^\]]+\]\s*\n(.*?)(?=\n\[Source\s+\d+\s*\||\Z)",
+            re.DOTALL,
+        )
+        blocks = block_pattern.findall(context_body)
+        if not blocks:
+            return None
+
+        stopwords = {
+            "a", "an", "and", "are", "between", "do", "does", "for", "how",
+            "in", "is", "mean", "of", "on", "or", "the", "to", "what", "why",
+        }
+        q_tokens = {
+            tok for tok in re.findall(r"[a-z0-9]+", question.lower()) if tok not in stopwords
+        }
+
+        per_source_best: dict[str, tuple[float, str]] = {}
+        all_block_tokens = [
+            set(re.findall(r"[a-z0-9]+", chunk_text.lower()))
+            for _, chunk_text in blocks
+        ]
+        token_df = {
+            tok: sum(1 for blk in all_block_tokens if tok in blk)
+            for tok in q_tokens
+        }
+        for raw_filename, chunk_text in blocks:
+            filename = raw_filename.strip()
+            sentences = [
+                line.strip()
+                for line in re.split(r"(?<=[.!?])\s+|\n+", chunk_text)
+                if line.strip() and not line.strip().startswith("#")
+            ]
+            if not sentences:
+                sentences = [chunk_text.strip()]
+
+            best_score = -1.0
+            best_sentence = sentences[0]
+            for sentence in sentences:
+                s_tokens = set(re.findall(r"[a-z0-9]+", sentence.lower()))
+                matched = q_tokens & s_tokens
+                score = sum(
+                    1.0 / max(1, token_df.get(tok, 1))
+                    + (0.5 if any(ch.isdigit() for ch in tok) else 0.0)
+                    for tok in matched
+                )
+                if score > best_score:
+                    best_score = score
+                    best_sentence = sentence
+
+            prev = per_source_best.get(filename)
+            if prev is None or best_score > prev[0]:
+                per_source_best[filename] = (best_score, best_sentence)
+
+        ranked_sources = sorted(
+            per_source_best.items(),
+            key=lambda item: (-item[1][0], item[0]),
+        )
+        selected = ranked_sources[:2]
+        cited_files = ", ".join(filename for filename, _ in selected)
+        excerpts = " ".join(sentence for _, (_, sentence) in selected)
+        return f"Based on the retrieved context ({cited_files}): {excerpts}"

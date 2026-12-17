@@ -32,6 +32,11 @@ class Settings(BaseSettings):
 
     database_path: Path = Path("data/eval_runs.sqlite3")
     default_dataset_path: Path = Path("data/datasets/sample_eval.jsonl")
+    knowledge_base_dir: Path = Path("data/knowledge_base")
+    rag_chunk_size: int = Field(default=400, gt=0)
+    rag_chunk_overlap: int = Field(default=80, ge=0)
+    rag_top_k: int = Field(default=3, gt=0)
+    rag_relevance_threshold: float = Field(default=0.1, ge=0.0, le=1.0)
 
     def has_api_key(self) -> bool:
         """Return True only when a non-empty API key is configured."""
@@ -51,6 +56,11 @@ class Settings(BaseSettings):
             "api_key_configured": self.has_api_key(),
             "database_path": str(self.database_path),
             "default_dataset_path": str(self.default_dataset_path),
+            "knowledge_base_dir": str(self.knowledge_base_dir),
+            "rag_chunk_size": self.rag_chunk_size,
+            "rag_chunk_overlap": self.rag_chunk_overlap,
+            "rag_top_k": self.rag_top_k,
+            "rag_relevance_threshold": self.rag_relevance_threshold,
         }
 
 
