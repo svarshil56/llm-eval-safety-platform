@@ -2,7 +2,7 @@
 
 A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
 
-## Current Status (Phase 6)
+## Current Status (Phase 7)
 
 **Implemented:**
 - **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
@@ -11,10 +11,10 @@ A modular Python platform for evaluating LLM-powered applications and testing th
 - **Phase 4:** Safe allowlisted tool registry (`src/eval_platform/tools/`), Pydantic argument validation, least-privilege permission enforcement (`read_only`, `pure_compute`), two bounded tools (`calculator` without `eval`/`exec`, and read-only `knowledge_search` reusing Phase 3 retrieval), single-step provider `ToolCall` integration, metadata-only invocation audit logging, and security documentation (`docs/tool-security.md`).
 - **Phase 5:** Deterministic evaluation harness (`src/eval_platform/evaluation/`) with `EvaluationRunner`, execution/scoring separation, 5 independent deterministic scorers (`exact_match`, `required_facts`, `json_schema`, `citation`, `tool_usage`), 17-case evaluation dataset (`data/datasets/phase5_eval.jsonl`), JSONL/CSV result export, resilient per-case error handling, and evaluation CLI.
 - **Phase 6:** Rubric-based LLM-as-a-Judge (`src/eval_platform/judge/`) with `MockJudge` and `LLMJudge` (reusing `LLMProvider`), strict 1–5 scoring validation (`Relevance`, `Groundedness`, `Completeness`), explicit `not_applicable` groundedness handling when context is absent, 10-example illustrative human calibration dataset (`data/datasets/judge_calibration.jsonl`), MAE/agreement/disagreement analysis, and judge CLI.
+- **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
 
 **Planned in Upcoming Phases:**
-- Evaluation metrics aggregation (precision/recall/F1 when ground-truth labels exist) and SQLite run comparison
-- Adversarial safety test suite, OWASP LLM Top 10 / MITRE ATLAS threat model (`docs/threat-model.md`), FastAPI service, and optional Streamlit dashboard
+- SQLite persistent run storage, adversarial safety test suite, OWASP LLM Top 10 / MITRE ATLAS threat model (`docs/threat-model.md`), FastAPI service, and optional Streamlit dashboard
 
 ## Setup
 
@@ -156,6 +156,58 @@ Sample summary from `MockJudge` calibration:
 - Both real LLM judges and heuristic mock judges can exhibit **verbosity/length bias** (for example, `cal-006` where `MockJudge` rated a verbose fabricated answer higher on completeness than the human annotator), **position bias**, **prompt-wording sensitivity**, and **score inconsistency**.
 - Human review remains essential for high-stakes evaluation decisions.
 
+## Evaluation Metrics & Benchmark Analysis (`src/eval_platform/metrics/`)
+
+### Positive Class Definition & Confusion Matrix
+
+For binary classification metrics on labeled evaluation runs:
+- **Positive class:** Expected evaluation outcome is `PASS` (`expected_passed = True`).
+- **Negative class:** Expected evaluation outcome is `FAIL` (`expected_passed = False`).
+- **TP / TN / FP / FN:** Compares `expected_passed` against the evaluator's predicted `passed` (`True` = `PASS`, `False` = `FAIL`). Errored, skipped, and unlabeled records are counted separately and **excluded** from the confusion matrix.
+
+### Classification Metrics & Zero-Denominator Behavior
+
+- **Precision = `TP / (TP + FP)`:** Fraction of predicted `PASS` outcomes that were expected to `PASS`.
+- **Recall = `TP / (TP + FN)`:** Fraction of expected `PASS` cases that actually passed.
+- **F1-Score = `2 × (Precision × Recall) / (Precision + Recall)`:** Harmonic mean of precision and recall.
+- **Accuracy = `(TP + TN) / (TP + TN + FP + FN)`:** Overall agreement between predicted `PASS/FAIL` and ground-truth `expected_passed`.
+- **Specificity = `TN / (TN + FP)`:** Fraction of expected `FAIL` cases correctly caught as `FAIL`.
+- When any denominator is `0` (for example, `TN + FP == 0` when a group only has positive cases), the metric is returned as `null` (`N/A` in Markdown) with an explanation in `undefined_reasons` instead of fabricating `0.0`.
+
+### Pass Rate vs. Accuracy & Deterministic Metrics vs. Judge Calibration
+
+- **Pass Rate vs. Accuracy:** `pass_rate` (`passed_examples / completed_examples`) measures how often the application passed checks—even if some failures were expected. On `phase5_eval.jsonl` (`15` expected passes + `2` expected failures), `pass_rate` is `88.24%` (`15/17`), while evaluator `accuracy` is `1.0` (`15 TP + 2 TN`).
+- **Deterministic Metrics vs. Judge Calibration:** Classification metrics evaluate binary `PASS/FAIL` outcomes against ground-truth labels. Judge calibration metrics (MAE, exact agreement rate, within-1 rate, excluding `not_applicable` groundedness cases) measure alignment between rubric scores (`1–5`) and human annotations and are always reported separately.
+
+### Running Metrics, Reports & Benchmark Comparisons
+
+```powershell
+# Generate JSON, CSV, and Markdown metrics reports (with optional calibration summary)
+python -m eval_platform.metrics evaluate --input reports/<run_id>.jsonl --dataset data/datasets/phase5_eval.jsonl --calibration reports/judge_calibration.json --output-dir reports --prefix phase7_metrics
+
+# Compare two benchmark runs (warns if datasets, sample counts, or scorers differ)
+python -m eval_platform.metrics compare --baseline reports/<baseline>.jsonl --candidate reports/<candidate>.jsonl --output-dir reports --prefix phase7_compare
+```
+
+Sample Markdown output (`reports/phase7_metrics.md`):
+
+```text
+| Metric | Value |
+| --- | --- |
+| Labeled Examples | 17 |
+| TP / TN / FP / FN | 15 / 2 / 0 / 0 |
+| Precision | 1 |
+| Recall | 1 |
+| F1-Score | 1 |
+| Accuracy | 1 |
+| Specificity | 1 |
+```
+
+### Benchmark Limitations
+
+- Small benchmark datasets (like 17 evaluation cases or 10 calibration cases) verify pipeline correctness and catch regressions, **not** statistical generalization.
+- Aggregate metrics can hide severe individual failures (such as a critical safety failure masked inside a high overall pass rate); always inspect individual failed and errored records in the JSONL/CSV outputs before drawing conclusions.
+
 ## How to Run and Verify
 
 Run all commands below from the project root (`llm-eval-safety-platform/`) with the virtual environment active (`.venv\Scripts\Activate.ps1`) or by prefixing `.\.venv\Scripts\python.exe`. Default configuration runs offline in `PROVIDER_MODE=mock` with no API keys required.
@@ -226,7 +278,20 @@ python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --c
 python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --output reports/judge_calibration.json
 ```
 
-### Full Automated Test Suite (Phases 1–6)
+### Phase 7 — Evaluation Metrics & Benchmark Analysis
+
+```powershell
+# Aggregate classification, latency, per-scorer, and calibration metrics into JSON/CSV/Markdown
+python -m eval_platform.metrics evaluate --input reports/<run_id>.jsonl --dataset data/datasets/phase5_eval.jsonl --calibration reports/judge_calibration.json --output-dir reports --prefix phase7_metrics
+
+# Compare two evaluation runs and export JSON/CSV/Markdown comparison reports
+python -m eval_platform.metrics compare --baseline reports/<baseline>.jsonl --candidate reports/<candidate>.jsonl --output-dir reports --prefix phase7_compare
+
+# Display calibration metrics from an exported CalibrationReport JSON
+python -m eval_platform.metrics calibration --input reports/judge_calibration.json
+```
+
+### Full Automated Test Suite (Phases 1–7)
 
 ```powershell
 python -m pytest

@@ -65,6 +65,7 @@ class CaseResult(BaseModel):
     scorer_name: str
     score: float = Field(ge=0.0, le=1.0)
     passed: bool
+    ground_truth_label: bool | None = None
     status: CaseExecutionStatus
     explanation: str
     details: dict[str, Any] = Field(default_factory=dict)
