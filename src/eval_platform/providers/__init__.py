@@ -12,9 +12,10 @@ from eval_platform.providers.base import (
     TokenUsage,
     ToolCall,
 )
-from eval_platform.providers.factory import create_provider
+from eval_platform.providers.factory import create_judge_provider, create_provider
 from eval_platform.providers.mock import MockLLMProvider, MockRule
 from eval_platform.providers.openai_compatible import OpenAICompatibleProvider
+from eval_platform.providers.openrouter import OpenRouterProvider
 
 __all__ = [
     "LLMProvider",
@@ -23,6 +24,7 @@ __all__ = [
     "MockLLMProvider",
     "MockRule",
     "OpenAICompatibleProvider",
+    "OpenRouterProvider",
     "ProviderConfigError",
     "ProviderError",
     "ProviderHTTPError",
@@ -30,5 +32,6 @@ __all__ = [
     "ProviderTimeoutError",
     "TokenUsage",
     "ToolCall",
+    "create_judge_provider",
     "create_provider",
 ]

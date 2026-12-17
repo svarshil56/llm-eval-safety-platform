@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from eval_platform.providers.base import TokenUsage
+
 
 class Document(BaseModel):
     """Structured Markdown document loaded from the local knowledge base."""
@@ -76,3 +78,7 @@ class RAGResponse(BaseModel):
     model: str
     prompt_version: str
     latency_ms: float = Field(ge=0.0)
+    usage: TokenUsage | None = None
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
+    is_mock: bool = False

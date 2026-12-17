@@ -14,8 +14,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+dashboard = [
+    "streamlit>=1.50,<2.0",
+]
 dev = [
     "pytest>=8.0,<10.0",
+    "streamlit>=1.50,<2.0",
 ]
 
 [tool.setuptools.packages.find]

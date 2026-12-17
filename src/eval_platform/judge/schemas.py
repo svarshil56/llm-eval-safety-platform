@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from eval_platform.providers.base import TokenUsage
+
 
 def _reject_non_strict_int(value: Any) -> int:
     """Reject booleans, floats, and strings so invalid scores are never silently coerced."""
@@ -144,6 +146,10 @@ class JudgeResult(BaseModel):
     flags: JudgeFlags
     judge_model: NonEmptyStr
     evaluation_method: JudgeEvaluationMethod
+    provider_name: str | None = None
+    usage: TokenUsage | None = None
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
     latency_ms: float = Field(ge=0.0)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -177,6 +183,10 @@ class JudgeFailure(BaseModel):
     diagnostics: dict[str, Any] = Field(default_factory=dict)
     judge_model: NonEmptyStr
     evaluation_method: JudgeEvaluationMethod
+    provider_name: str | None = None
+    usage: TokenUsage | None = None
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
     latency_ms: float = Field(ge=0.0)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 

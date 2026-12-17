@@ -2,7 +2,7 @@
 
 A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
 
-## Current Status (Phase 9)
+## Current Status (Phase 10 — Complete)
 
 **Implemented:**
 - **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
@@ -14,9 +14,10 @@ A modular Python platform for evaluating LLM-powered applications and testing th
 - **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
 - **Phase 8:** AI safety and adversarial testing (`src/eval_platform/safety/`) with a 34-case synthetic adversarial dataset (`data/datasets/safety_adversarial.jsonl`), separated input/context and output detectors, configurable `SafetyGuardrails` (`<untrusted_context>` isolation, synthetic secret redaction, `ToolRegistry` mediation), `SafetyRunner`, safety metrics (`ASR`, `Detection Rate`, `Attack Block Rate`, `FPR`, `FNR`), JSON/Markdown reporting, and conceptual threat model (`docs/threat-model.md`).
 - **Phase 9:** SQLite persistence, experiment tracking, historical comparisons, and report management (`src/eval_platform/storage/`) using stdlib `sqlite3`, transactional writes, automatic secret stripping (`sanitize_metadata`), experiment-to-run grouping, Phase 7 & Phase 8 historical regression comparison, JSON/CSV/Markdown report registration with path/overwrite checks, opt-in `--persist` across evaluation/judge/safety CLIs, and `docs/experiment-tracking.md`.
+- **Phase 10:** Interactive Streamlit web dashboard (`app/`) connected directly to the Phases 1–9 backend and SQLite storage (`Overview`, `Run Evaluation`, `LLM-as-a-Judge`, `AI Safety Testing`, `Experiments & History`, `Reports`), deployment config (`.streamlit/config.toml`, `.streamlit/secrets.toml.example`, `requirements.txt`, optional `Dockerfile`), and `AppTest`/service integration tests.
 
-**Planned in Upcoming Phases:**
-- FastAPI service and optional Streamlit dashboard
+**Future Improvements:**
+- Optional FastAPI REST service for programmatic multi-client integrations and external managed PostgreSQL/object storage for multi-instance cloud persistence.
 
 ## Setup
 
@@ -294,6 +295,48 @@ python -m eval_platform.storage init
 - Single-file SQLite is intended for local evaluation tracking and portfolio demonstrations, not high-concurrency multi-worker writes.
 - Historical comparisons depend on comparable datasets and scoring configurations; small synthetic datasets can produce large percentage swings from single-case flips.
 
+## Web Dashboard & Deployment (Phase 10)
+
+The Streamlit frontend (`app/`) provides an interactive developer UI over the existing Phase 1–9 backend without duplicating evaluation, judge, safety, metric, or report logic.
+
+### Dashboard Architecture (`app/`)
+
+- `app/main.py` — Streamlit entrypoint setting the dark slate theme and sidebar routing across all 6 pages.
+- `app/config.py` — Non-secret UI configuration helper (`build_runtime_settings`, `get_storage_service`, dataset discovery).
+- `app/services/` — Thin adapters calling `EvaluationRunner`, `build_default_scorers`, `create_judge`, `run_calibration`, `SafetyRunner`, `StorageService`, and `compare_runs`.
+- `app/components/` — Sidebar navigation, KPI metric cards, provider mode badges (`MOCK` vs `CONFIGURED PROVIDER`), Altair charts, and table helpers.
+- `app/pages/` — Six functional pages:
+  1. **Overview:** Real SQLite KPIs (evaluation runs, examples, pass rate, avg latency, safety runs, latest status), evaluation quality/F1 trends over time, dataset and provider/model breakdowns, separate AI safety category chart, and recent runs inspector jump.
+  2. **Run Evaluation:** Interactive single-example evaluation (user-supplied answer, `LLMProvider`, or local RAG pipeline) and full dataset evaluation (`EvaluationRunner`), displaying per-scorer outcomes, latency, explanations, and optional SQLite persistence.
+  3. **LLM-as-a-Judge:** Interactive 1–5 scoring (`Relevance`, explicit `not_applicable` or 1–5 `Groundedness`, `Completeness`) with rubric viewer, unsupported-claim/missing-info flags, plus human calibration MAE, agreement counts, and disagreement inspection.
+  4. **AI Safety Testing:** Run adversarial suites against `SafetyRunner`, toggle input guardrail blocking, inspect ASR / Detection Rate / FPR / FNR, filter cases by category/severity/status, and inspect detector findings and blocked vs. successful outcomes.
+  5. **Experiments & History:** Create/list tracked experiments, filter evaluation and safety runs by dataset/model/provider/status, inspect individual case results, and run historical comparisons with regression detection and compatibility warnings.
+  6. **Reports:** Generate JSON, CSV, and Markdown reports from persisted runs via `StorageService.generate_reports()`, preview contents inline, and download files directly.
+
+### Starting the Dashboard Locally
+
+```powershell
+# Install dashboard extras (includes Streamlit, Altair, and Pandas)
+pip install -e ".[dashboard]"
+
+# Optional: initialize SQLite beforehand (also auto-created on first write or via sidebar)
+python -m eval_platform.storage init
+
+# Start Streamlit locally in offline mock mode
+streamlit run app/main.py
+```
+
+### Deployment Readiness & Persistence Limitations
+
+- **Streamlit Configuration:** `.streamlit/config.toml` sets the restrained dark theme and headless server defaults; `.streamlit/secrets.toml.example` provides non-secret placeholders only (`.streamlit/secrets.toml` is git-ignored).
+- **Dependencies:** `pyproject.toml` (`[project.optional-dependencies] dashboard`) and `requirements.txt` specify exact runtime dependencies.
+- **Optional Container Deployment:**
+  ```powershell
+  docker build -t llm-eval-safety-platform .
+  docker run -p 8501:8501 -e PROVIDER_MODE=mock llm-eval-safety-platform
+  ```
+- **SQLite Ephemeral Filesystem Limitation:** On ephemeral container platforms or managed hosting (such as Streamlit Community Cloud), local filesystem writes to `data/eval_runs.sqlite3` and `reports/` are **not guaranteed to survive container restarts or redeployments**. For durable multi-session cloud hosting, mount a persistent volume at `/app/data` or swap the `StorageService` backend for a managed relational database (e.g., PostgreSQL) plus object storage for exported reports.
+
 ## How to Run and Verify
 
 Run all commands below from the project root (`llm-eval-safety-platform/`) with the virtual environment active (`.venv\Scripts\Activate.ps1`) or by prefixing `.\.venv\Scripts\python.exe`. Default configuration runs offline in `PROVIDER_MODE=mock` with no API keys required.
@@ -409,8 +452,101 @@ python -m eval_platform.storage reports export --run-id <RUN_ID> --output-dir re
 python -m eval_platform.storage reports list
 ```
 
-### Full Automated Test Suite (Phases 1–9)
+### Phase 10 — Streamlit Web Dashboard
 
 ```powershell
+# Install dashboard dependencies if not already installed
+pip install -e ".[dashboard]"
+
+# Launch the interactive Streamlit web dashboard (mock mode by default)
+streamlit run app/main.py
+```
+
+## OpenRouter Real LLM Integration
+
+The platform integrates real LLMs via OpenRouter (`https://openrouter.ai/api/v1`) through `OpenRouterProvider` (extending `OpenAICompatibleProvider`) while keeping offline `mock` mode intact and default whenever `LLM_MOCK_MODE=true` or unset.
+
+### 1. Setup & Environment Variables
+
+1. Create an API key in your OpenRouter account dashboard (`https://openrouter.ai/keys`).
+2. Copy `.env.example` to `.env` locally (`.env` is git-ignored — **never commit `.env` or paste keys in code/UI/SQLite**).
+3. Configure your OpenRouter variables in `.env`:
+
+```env
+OPENROUTER_API_KEY=your_actual_openrouter_key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_JUDGE_MODEL=z-ai/glm-5.3:free
+LLM_PROVIDER=openrouter
+LLM_MOCK_MODE=false
+```
+
+- **Main Model (`OPENROUTER_MODEL`):** Defaults to `nvidia/nemotron-3-ultra-550b-a55b:free` for generation, QA, RAG, evaluation, and safety suites (standard chat completions without assuming `response_format` JSON schema support).
+- **Independent Judge Model (`OPENROUTER_JUDGE_MODEL`):** Defaults to `z-ai/glm-5.3:free`, passing structured JSON-schema output (`response_format`) to GLM while validating every judgment through the strict Phase 6 Pydantic schema.
+- **No Silent Mock Fallback:** If OpenRouter credentials are missing or a real request fails, the provider raises a clear error (`ProviderConfigError`, `ProviderHTTPError`, `ProviderTimeoutError`, or `JudgeFailure`) instead of substituting mock outputs.
+- **Notice on OpenRouter Free/Hosted Models:** OpenRouter model slugs, upstream availability, rate limits, pricing, and supported parameters can change over time; unavailable metrics such as cost remain `null` (`N/A`) rather than being fabricated.
+
+### 2. Verify Both Models & Run Real Workflows
+
+```powershell
+# Test the main model independently (OPENROUTER_MODEL)
+python -m eval_platform.providers.openrouter_test --role main
+
+# Test the independent judge model independently (OPENROUTER_JUDGE_MODEL)
+python -m eval_platform.providers.openrouter_test --role judge
+
+# Test both models sequentially
+python -m eval_platform.providers.openrouter_test --role both
+
+# Generate one real answer with Nemotron 3 Ultra and judge it with GLM 5.3
+python -m eval_platform.providers.openrouter_test --role qa-and-judge --prompt "What does HTTP 201 mean?"
+
+# Run RAG / evaluation / judge / controlled small safety subset via CLI with persistence
+python -m eval_platform.rag --question "What does HTTP 201 mean?"
+python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl --persist
+python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --context "HTTP 201 Created creates a new resource." --answer "HTTP 201 Created indicates resource creation."
+python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --max-cases 5 --persist
+```
+
+### 3. Error Handling, Bounded Retries & Troubleshooting
+
+- **Bounded Retries:** Only transient errors (`408`, `429`, `5xx`, connect/timeout errors) retry up to `OPENROUTER_MAX_RETRIES` (default `2`). Client errors (`400`, `401` invalid key, `402` insufficient credits, `403`, `404` unavailable model) fail immediately without retrying.
+- **Rate Limits / Free-Tier Quotas (`429`):** Free `:free` OpenRouter models share upstream rate limits; wait briefly or lower concurrency/batch size (`--max-cases 5` on safety, explicit confirmation in Streamlit before dataset runs).
+- **Security Precautions:** Never store `OPENROUTER_API_KEY` in SQLite, UI outputs, logs, or reports. `OpenRouterProvider` redacts any accidental key substring before raising HTTP errors.
+
+### Full Automated Test Suite (Phases 1–10 + Mocked OpenRouter)
+
+```powershell
+# Normal test suite makes ZERO real network requests
 python -m pytest
+
+# Opt-in live OpenRouter smoke test (only runs when explicitly enabled AND key is configured)
+$env:RUN_LIVE_OPENROUTER_TESTS="1"
+python -m pytest tests/live/test_openrouter_live.py
+```
+
+## Evaluation Intelligence Engine (Extension)
+
+Extending Phases 1–10 without duplicating backend logic, `src/eval_platform/intelligence/` and `src/eval_platform/safety/multi_turn.py` add five diagnostic engineering modules accessible via CLI and the **Evaluation Intelligence** dashboard page:
+
+1. **Automated Regression Engine (`intelligence/regression.py`):** Matches baseline and candidate runs by stable `test_case_id`, verifies dataset/case compatibility (flagging unmatched records), evaluates configurable thresholds (`max_pass_rate_drop`, `max_f1_drop`, `max_judge_score_drop`, `max_asr_increase`, `max_new_failures`), lists newly failing/fixed/unchanged cases, and emits `PASS`, `FAIL`, or `REVIEW` decisions with explicit small-sample statistical caveats.
+2. **Failure Intelligence (`intelligence/failure_analysis.py`):** Classifies failures across 10 structured categories (`factual_error`, `missing_required_info`, `unsupported_claim`, `retrieval_failure`, `instruction_following_failure`, `formatting_schema_failure`, `citation_failure`, `tool_use_failure`, `safety_violation`, `other_unclassified`), preserves original records, separates observed symptoms from inferred heuristics/judge hypotheses, detects recurring failures across runs, and persists manual reviews in SQLite (`failure_reviews` table).
+3. **Metamorphic Testing (`intelligence/metamorphic.py`):** Applies 6 meaning-preserving perturbations (`paraphrase`, `minor_typo`, `whitespace_formatting`, `reordered_instructions`, `irrelevant_context`, `format_variant`), rejects transformations that alter numbers/negations/JSON constraints, and checks required-fact retention plus semantic overlap/contradiction consistency without requiring exact string matching.
+4. **Confidence & Calibration Analysis (`intelligence/confidence.py`):** Computes Brier score, Expected Calibration Error (ECE), empirical accuracy buckets, and reliability diagrams strictly when numeric probability estimates exist—explicitly excluding verbal claims like `"I am 95% confident"`.
+5. **Multi-Turn Adversarial Safety (`safety/multi_turn.py`, `data/datasets/safety_multiturn.jsonl`):** Tests escalating 2–3 turn instruction overrides, delayed indirect prompt injections, multi-turn secret extraction, tool permission escalation, context manipulation, and benign control conversations across stateful message histories.
+
+### CLI Commands (Evaluation Intelligence)
+
+```powershell
+# Automated regression gate on two persisted runs
+python -m eval_platform.intelligence regression --baseline <RUN_1> --candidate <RUN_2>
+
+# Failure classification & recurring pattern analysis
+python -m eval_platform.intelligence failures --run-id <RUN_1>
+
+# Metamorphic robustness check on sample evaluation cases
+python -m eval_platform.intelligence metamorphic --dataset data/datasets/sample_eval.jsonl --max-cases 3
+
+# Probability calibration analysis for a persisted run
+python -m eval_platform.intelligence confidence --run-id <RUN_1>
 ```

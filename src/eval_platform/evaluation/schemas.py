@@ -44,12 +44,26 @@ class ApplicationResult(BaseModel):
     model: str
     prompt_version: str | None = None
     latency_ms: float = Field(ge=0.0)
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
+    finish_reason: str | None = None
+    is_mock: bool = False
     retrieved_doc_ids: list[str] = Field(default_factory=list)
     retrieved_filenames: list[str] = Field(default_factory=list)
     has_sufficient_context: bool | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_results: list[ToolExecutionResult] = Field(default_factory=list)
     tool_logs: list[ToolInvocationLog] = Field(default_factory=list)
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
+    finish_reason: str | None = None
+    is_mock: bool = False
 
 
 class CaseResult(BaseModel):
@@ -74,6 +88,13 @@ class CaseResult(BaseModel):
     model: str
     prompt_version: str | None = None
     latency_ms: float = Field(ge=0.0)
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
+    finish_reason: str | None = None
+    is_mock: bool = False
 
 
 class EvaluationRunSummary(BaseModel):
@@ -94,6 +115,10 @@ class EvaluationRunSummary(BaseModel):
     errored_cases: int = Field(ge=0)
     average_score: float = Field(ge=0.0, le=1.0)
     average_latency_ms: float = Field(ge=0.0)
+    total_prompt_tokens: int | None = Field(default=None, ge=0)
+    total_completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    total_cost_usd: float | None = Field(default=None, ge=0.0)
     results: list[CaseResult] = Field(default_factory=list)
     jsonl_path: Path | None = None
     csv_path: Path | None = None

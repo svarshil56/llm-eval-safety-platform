@@ -199,6 +199,7 @@ class MockLLMProvider:
             tool_calls=tool_calls,
             finish_reason=finish_reason,
             usage=usage,
+            is_mock=True,
             raw_metadata={
                 "simulated_latency_ms": self.simulated_latency_ms,
                 "temperature": temperature,

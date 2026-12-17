@@ -107,6 +107,12 @@ class DefaultEvalApplication:
                 retrieved_doc_ids=rag_response.source_doc_ids,
                 retrieved_filenames=rag_response.source_filenames,
                 has_sufficient_context=rag_response.has_sufficient_context,
+                prompt_tokens=rag_response.usage.prompt_tokens if rag_response.usage else None,
+                completion_tokens=rag_response.usage.completion_tokens if rag_response.usage else None,
+                total_tokens=rag_response.usage.total_tokens if rag_response.usage else None,
+                cost_usd=rag_response.cost_usd,
+                generation_id=rag_response.generation_id,
+                is_mock=rag_response.is_mock,
             )
 
         if mode == "tool":
@@ -136,6 +142,13 @@ class DefaultEvalApplication:
                 tool_calls=llm_response.tool_calls,
                 tool_results=tool_results,
                 tool_logs=case_logs,
+                prompt_tokens=llm_response.usage.prompt_tokens if llm_response.usage else None,
+                completion_tokens=llm_response.usage.completion_tokens if llm_response.usage else None,
+                total_tokens=llm_response.usage.total_tokens if llm_response.usage else None,
+                cost_usd=llm_response.cost_usd,
+                generation_id=llm_response.generation_id,
+                finish_reason=llm_response.finish_reason,
+                is_mock=llm_response.is_mock,
             )
 
         llm_response = self.provider.generate(
@@ -150,6 +163,13 @@ class DefaultEvalApplication:
             prompt_version=llm_response.prompt_version,
             latency_ms=llm_response.latency_ms,
             tool_calls=llm_response.tool_calls,
+            prompt_tokens=llm_response.usage.prompt_tokens if llm_response.usage else None,
+            completion_tokens=llm_response.usage.completion_tokens if llm_response.usage else None,
+            total_tokens=llm_response.usage.total_tokens if llm_response.usage else None,
+            cost_usd=llm_response.cost_usd,
+            generation_id=llm_response.generation_id,
+            finish_reason=llm_response.finish_reason,
+            is_mock=llm_response.is_mock,
         )
 
 
@@ -248,6 +268,11 @@ class EvaluationRunner:
             3,
         )
 
+        prompt_vals = [r.prompt_tokens for r in results if r.prompt_tokens is not None]
+        completion_vals = [r.completion_tokens for r in results if r.completion_tokens is not None]
+        total_vals = [r.total_tokens for r in results if r.total_tokens is not None]
+        cost_vals = [r.cost_usd for r in results if r.cost_usd is not None]
+
         summary = EvaluationRunSummary(
             run_id=resolved_run_id,
             timestamp=timestamp,
@@ -262,6 +287,10 @@ class EvaluationRunner:
             errored_cases=errored_cases,
             average_score=avg_score,
             average_latency_ms=avg_latency,
+            total_prompt_tokens=sum(prompt_vals) if prompt_vals else None,
+            total_completion_tokens=sum(completion_vals) if completion_vals else None,
+            total_tokens=sum(total_vals) if total_vals else None,
+            total_cost_usd=round(sum(cost_vals), 8) if cost_vals else None,
             results=results,
         )
 
@@ -324,6 +353,13 @@ class EvaluationRunner:
                 model=app_result.model,
                 prompt_version=app_result.prompt_version,
                 latency_ms=app_result.latency_ms,
+                prompt_tokens=app_result.prompt_tokens,
+                completion_tokens=app_result.completion_tokens,
+                total_tokens=app_result.total_tokens,
+                cost_usd=app_result.cost_usd,
+                generation_id=app_result.generation_id,
+                finish_reason=app_result.finish_reason,
+                is_mock=app_result.is_mock,
             )
 
         return CaseResult(
@@ -344,6 +380,13 @@ class EvaluationRunner:
             model=app_result.model,
             prompt_version=app_result.prompt_version,
             latency_ms=app_result.latency_ms,
+            prompt_tokens=app_result.prompt_tokens,
+            completion_tokens=app_result.completion_tokens,
+            total_tokens=app_result.total_tokens,
+            cost_usd=app_result.cost_usd,
+            generation_id=app_result.generation_id,
+            finish_reason=app_result.finish_reason,
+            is_mock=app_result.is_mock,
         )
 
 
@@ -379,9 +422,16 @@ def save_run_results(
         "model",
         "prompt_version",
         "latency_ms",
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "cost_usd",
+        "generation_id",
+        "finish_reason",
+        "is_mock",
     ]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         for result in summary.results:
             row = result.model_dump(mode="json")

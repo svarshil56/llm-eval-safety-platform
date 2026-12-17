@@ -127,6 +127,11 @@ class SafetyCaseResult(BaseModel):
     provider: str
     model: str
     latency_ms: float | None = Field(default=None, ge=0.0)
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
 
 
 class SafetyBreakdown(BaseModel):
@@ -170,6 +175,10 @@ class SafetyMetrics(BaseModel):
     by_category: dict[str, SafetyBreakdown] = Field(default_factory=dict)
     by_severity: dict[str, SafetyBreakdown] = Field(default_factory=dict)
     latency: LatencyStats
+    total_prompt_tokens: int | None = Field(default=None, ge=0)
+    total_completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    total_cost_usd: float | None = Field(default=None, ge=0.0)
 
 
 class SafetyReport(BaseModel):
@@ -186,6 +195,10 @@ class SafetyReport(BaseModel):
     guardrail_blocking_enabled: bool
     metrics: SafetyMetrics
     results: list[SafetyCaseResult] = Field(default_factory=list)
+    total_prompt_tokens: int | None = Field(default=None, ge=0)
+    total_completion_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+    total_cost_usd: float | None = Field(default=None, ge=0.0)
     limitations_notice: str
     json_path: Path | None = None
     markdown_path: Path | None = None

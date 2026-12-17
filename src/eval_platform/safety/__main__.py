@@ -66,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional SQLite database path override when --persist is used.",
     )
     run_parser.add_argument(
+        "--max-cases",
+        type=int,
+        default=None,
+        help="Optional cap on the number of adversarial test cases to run (useful for small live API verification).",
+    )
+    run_parser.add_argument(
         "--experiment-id",
         default=None,
         help="Optional experiment ID to associate with the persisted safety run.",
@@ -109,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 save_results=True,
                 output_dir=Path(args.output_dir),
                 prefix=args.prefix,
+                max_cases=args.max_cases,
             )
             persisted_db: str | None = None
             if args.persist:

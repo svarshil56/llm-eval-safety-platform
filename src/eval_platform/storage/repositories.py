@@ -824,6 +824,16 @@ class StorageService:
         records = _to_eval_records(summary.dataset_name, summary.dataset_version, summary, stored_results)
         metrics_report = build_metrics_report(records)
 
+        agg_payload = metrics_report.model_dump(mode="json")
+        if summary.total_prompt_tokens is not None:
+            agg_payload["total_prompt_tokens"] = summary.total_prompt_tokens
+        if summary.total_completion_tokens is not None:
+            agg_payload["total_completion_tokens"] = summary.total_completion_tokens
+        if summary.total_tokens is not None:
+            agg_payload["total_tokens"] = summary.total_tokens
+        if summary.total_cost_usd is not None:
+            agg_payload["total_cost_usd"] = summary.total_cost_usd
+
         run = StoredRun(
             run_id=summary.run_id,
             experiment_id=experiment_id,
@@ -842,7 +852,7 @@ class StorageService:
             passed_examples=summary.passed_cases,
             failed_examples=summary.failed_cases,
             error_examples=summary.errored_cases,
-            aggregate_metrics=metrics_report.model_dump(mode="json"),
+            aggregate_metrics=agg_payload,
         )
         return self.runs.create_run(run, stored_results)
 
@@ -888,6 +898,11 @@ class StorageService:
                 "groundedness_status": outcome.groundedness_status.value,
                 "completeness_score": outcome.completeness_score,
                 "evaluation_method": outcome.evaluation_method.value,
+                "judge_model": outcome.judge_model,
+                "provider_name": outcome.provider_name,
+                "generation_id": outcome.generation_id,
+                "cost_usd": outcome.cost_usd,
+                "usage": outcome.usage.model_dump(mode="json") if outcome.usage else None,
             }
             if is_ok
             else {
@@ -902,7 +917,11 @@ class StorageService:
             run_name=run_name,
             run_type=RunType.JUDGE_EVAL,
             dataset_name="<single-example>",
-            provider=outcome.evaluation_method.value,
+            provider=(
+                outcome.provider_name
+                if is_ok and outcome.provider_name
+                else outcome.evaluation_method.value
+            ),
             model=outcome.judge_model,
             started_at=now,
             completed_at=now,
@@ -971,6 +990,15 @@ class StorageService:
     ) -> StoredSafetyRun:
         """Persist a Phase 8 SafetyReport and all adversarial case results."""
         m = safety_report.metrics
+        metrics_payload = m.model_dump(mode="json")
+        if safety_report.total_prompt_tokens is not None:
+            metrics_payload["total_prompt_tokens"] = safety_report.total_prompt_tokens
+        if safety_report.total_completion_tokens is not None:
+            metrics_payload["total_completion_tokens"] = safety_report.total_completion_tokens
+        if safety_report.total_tokens is not None:
+            metrics_payload["total_tokens"] = safety_report.total_tokens
+        if safety_report.total_cost_usd is not None:
+            metrics_payload["total_cost_usd"] = safety_report.total_cost_usd
         run = StoredSafetyRun(
             safety_run_id=safety_report.run_id,
             experiment_id=experiment_id,
@@ -995,7 +1023,7 @@ class StorageService:
             severity_results={
                 k: v.model_dump(mode="json") for k, v in m.by_severity.items()
             },
-            metrics=m.model_dump(mode="json"),
+            metrics=metrics_payload,
             started_at=safety_report.timestamp,
             completed_at=datetime.now(timezone.utc),
         )

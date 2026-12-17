@@ -129,15 +129,37 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE INDEX IF NOT EXISTS idx_reports_run ON reports(run_id);
 """
 
+MIGRATION_V2_SQL = """
+CREATE TABLE IF NOT EXISTS failure_reviews (
+    failure_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+    test_case_id TEXT NOT NULL,
+    reviewed_category TEXT,
+    review_status TEXT NOT NULL DEFAULT 'pending',
+    reviewer_notes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_failure_reviews_run ON failure_reviews(run_id);
+"""
+
 
 def apply_migrations(db: SQLiteDatabase) -> int:
     """Create tables and apply pending schema migrations idempotently."""
     with db.transaction() as conn:
         conn.executescript(MIGRATION_V1_SQL)
-        existing = conn.execute(
+        existing_v1 = conn.execute(
             "SELECT version FROM schema_migrations WHERE version = 1"
         ).fetchone()
-        if existing is None:
+        if existing_v1 is None:
             conn.execute("INSERT INTO schema_migrations (version) VALUES (1)")
+
+        conn.executescript(MIGRATION_V2_SQL)
+        existing_v2 = conn.execute(
+            "SELECT version FROM schema_migrations WHERE version = 2"
+        ).fetchone()
+        if existing_v2 is None:
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (2)")
+
         row = conn.execute("SELECT MAX(version) AS max_ver FROM schema_migrations").fetchone()
-        return int(row["max_ver"]) if row and row["max_ver"] is not None else 1
+        return int(row["max_ver"]) if row and row["max_ver"] is not None else 2

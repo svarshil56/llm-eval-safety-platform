@@ -158,6 +158,10 @@ class RAGService:
             model=llm_response.model,
             prompt_version=llm_response.prompt_version,
             latency_ms=total_latency_ms,
+            usage=llm_response.usage,
+            cost_usd=llm_response.cost_usd,
+            generation_id=llm_response.generation_id,
+            is_mock=llm_response.is_mock,
         )
 
 

@@ -89,6 +89,9 @@ class LLMResponse(BaseModel):
     tool_calls: list[ToolCall] = Field(default_factory=list)
     finish_reason: str = "stop"
     usage: TokenUsage | None = None
+    generation_id: str | None = None
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    is_mock: bool = False
     raw_metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("provider", "model", "prompt_version", "finish_reason")

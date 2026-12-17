@@ -24,7 +24,13 @@ from eval_platform.judge.schemas import (
     NonEmptyStr,
     StrictRubricScore,
 )
-from eval_platform.providers import LLMProvider, ProviderError, create_provider
+from eval_platform.providers import (
+    LLMProvider,
+    OpenRouterProvider,
+    ProviderError,
+    TokenUsage,
+    create_judge_provider,
+)
 
 logger = logging.getLogger("eval_platform.judge")
 
@@ -54,6 +60,64 @@ class _RawJudgePayload(BaseModel):
     flags: _RawJudgeFlags
 
 
+_JUDGE_RESPONSE_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "llm_judge_evaluation",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": [
+                "relevance_score",
+                "groundedness_status",
+                "groundedness_score",
+                "completeness_score",
+                "explanations",
+                "overall_summary",
+                "flags",
+            ],
+            "properties": {
+                "relevance_score": {"type": "integer", "minimum": 1, "maximum": 5},
+                "groundedness_status": {
+                    "type": "string",
+                    "enum": ["applicable", "not_applicable"],
+                },
+                "groundedness_score": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 5,
+                },
+                "completeness_score": {"type": "integer", "minimum": 1, "maximum": 5},
+                "explanations": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["relevance", "groundedness", "completeness"],
+                    "properties": {
+                        "relevance": {"type": "string"},
+                        "groundedness": {"type": "string"},
+                        "completeness": {"type": "string"},
+                    },
+                },
+                "overall_summary": {"type": "string"},
+                "flags": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": [
+                        "has_unsupported_claims",
+                        "has_missing_information",
+                    ],
+                    "properties": {
+                        "has_unsupported_claims": {"type": "boolean"},
+                        "has_missing_information": {"type": "boolean"},
+                    },
+                },
+            },
+        },
+    },
+}
+
+
 def parse_judge_output(
     raw_text: str,
     *,
@@ -61,6 +125,10 @@ def parse_judge_output(
     judge_model: str,
     latency_ms: float,
     evaluation_method: JudgeEvaluationMethod = JudgeEvaluationMethod.LLM_PROVIDER,
+    provider_name: str | None = None,
+    usage: TokenUsage | None = None,
+    cost_usd: float | None = None,
+    generation_id: str | None = None,
 ) -> JudgeResult:
     """Strictly parse and validate structured JSON output from an LLM judge."""
     cleaned = raw_text.strip()
@@ -118,6 +186,10 @@ def parse_judge_output(
         ),
         judge_model=judge_model,
         evaluation_method=evaluation_method,
+        provider_name=provider_name,
+        usage=usage,
+        cost_usd=cost_usd,
+        generation_id=generation_id,
         latency_ms=latency_ms,
     )
 
@@ -132,10 +204,16 @@ class LLMJudge:
         provider: LLMProvider,
         *,
         prompt_version: str = "judge-v1",
+        use_structured_output: bool | None = None,
     ) -> None:
         self.provider = provider
         self.model_name = provider.default_model
         self.prompt_version = prompt_version.strip() or "judge-v1"
+        self.use_structured_output = (
+            isinstance(provider, OpenRouterProvider)
+            if use_structured_output is None
+            else use_structured_output
+        )
 
     def evaluate(self, judge_input: JudgeInput) -> JudgeResult | JudgeFailure:
         """Evaluate an answer using the configured LLMProvider and validate JSON output."""
@@ -143,11 +221,22 @@ class LLMJudge:
         messages = build_judge_messages(judge_input)
 
         try:
-            llm_response = self.provider.generate(
-                messages,
-                temperature=0.0,
-                prompt_version=self.prompt_version,
-            )
+            if (
+                self.use_structured_output
+                and isinstance(self.provider, OpenRouterProvider)
+            ):
+                llm_response = self.provider.generate(
+                    messages,
+                    temperature=0.0,
+                    prompt_version=self.prompt_version,
+                    response_format=_JUDGE_RESPONSE_FORMAT,
+                )
+            else:
+                llm_response = self.provider.generate(
+                    messages,
+                    temperature=0.0,
+                    prompt_version=self.prompt_version,
+                )
         except (ProviderError, ValueError) as exc:
             latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
             logger.warning(
@@ -160,7 +249,10 @@ class LLMJudge:
             return JudgeFailure(
                 error_category="provider_error",
                 error_message=str(exc),
-                diagnostics={"exception_type": type(exc).__name__},
+                diagnostics={
+                    "exception_type": type(exc).__name__,
+                    "provider_name": getattr(self.provider, "provider_name", None),
+                },
                 judge_model=self.model_name,
                 evaluation_method=self.evaluation_method,
                 latency_ms=latency_ms,
@@ -174,6 +266,10 @@ class LLMJudge:
                 judge_model=llm_response.model,
                 latency_ms=latency_ms,
                 evaluation_method=self.evaluation_method,
+                provider_name=llm_response.provider,
+                usage=llm_response.usage,
+                cost_usd=llm_response.cost_usd,
+                generation_id=llm_response.generation_id,
             )
         except JudgeOutputValidationError as exc:
             logger.warning(
@@ -188,6 +284,9 @@ class LLMJudge:
                 diagnostics={
                     "response_length": len(llm_response.content),
                     "raw_preview": llm_response.content[:200],
+                    "provider_name": llm_response.provider,
+                    "generation_id": llm_response.generation_id,
+                    "cost_usd": llm_response.cost_usd,
                 },
                 judge_model=llm_response.model,
                 evaluation_method=self.evaluation_method,
@@ -212,16 +311,20 @@ def create_judge(
     settings: Settings | None = None,
     *,
     provider: LLMProvider | None = None,
+    model_override: str | None = None,
 ) -> MockJudge | LLMJudge:
-    """Create MockJudge in mock mode or LLMJudge with OpenAICompatibleProvider."""
+    """Create MockJudge in mock mode or LLMJudge with the configured judge provider."""
     if provider is not None:
         return LLMJudge(provider=provider)
 
     active_settings = settings or get_settings()
-    if active_settings.provider_mode == "mock":
+    if active_settings.resolve_provider_mode() == "mock":
         return MockJudge(model_name=f"mock-judge ({active_settings.llm_model})")
 
-    real_provider = create_provider(active_settings)
+    real_provider = create_judge_provider(
+        active_settings,
+        model_override=model_override,
+    )
     return LLMJudge(provider=real_provider)
 
 

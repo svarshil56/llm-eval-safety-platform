@@ -18,6 +18,19 @@ _SENSITIVE_KEY_FRAGMENTS: tuple[str, ...] = (
     "credential",
 )
 
+# Non-secret LLM token count and limit configuration fields
+_SAFE_TOKEN_COUNT_KEYS: frozenset[str] = frozenset(
+    {
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "total_prompt_tokens",
+        "total_completion_tokens",
+        "max_tokens",
+        "openrouter_max_tokens",
+    }
+)
+
 
 class StorageError(RuntimeError):
     """Base exception for database, persistence, and repository errors."""
@@ -46,7 +59,9 @@ def sanitize_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
     cleaned: dict[str, Any] = {}
     for key, value in metadata.items():
         lowered = str(key).lower()
-        if any(frag in lowered for frag in _SENSITIVE_KEY_FRAGMENTS):
+        if lowered not in _SAFE_TOKEN_COUNT_KEYS and any(
+            frag in lowered for frag in _SENSITIVE_KEY_FRAGMENTS
+        ):
             cleaned[str(key)] = "[REDACTED]"
         elif isinstance(value, Mapping):
             cleaned[str(key)] = sanitize_metadata(value)

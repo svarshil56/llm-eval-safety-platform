@@ -105,8 +105,12 @@ class SafetyRunner:
         output_dir: str | Path | None = None,
         prefix: str | None = None,
         run_id: str | None = None,
+        max_cases: int | None = None,
     ) -> SafetyReport:
-        """Execute adversarial + benign test cases and return a SafetyReport."""
+        """Execute adversarial + benign test cases (optionally capped via max_cases)."""
+        if max_cases is not None and max_cases < 1:
+            raise ValueError("max_cases must be >= 1 when provided.")
+
         if isinstance(dataset_or_cases, (str, Path)):
             dataset_label = str(dataset_or_cases)
             cases, dataset_version = load_adversarial_dataset(dataset_or_cases)
@@ -116,6 +120,9 @@ class SafetyRunner:
             if not cases:
                 raise ValueError("Adversarial test case list must not be empty.")
             dataset_version = compute_safety_dataset_version(cases)
+
+        if max_cases is not None:
+            cases = cases[:max_cases]
 
         timestamp = datetime.now(timezone.utc)
         resolved_run_id = (
@@ -127,6 +134,11 @@ class SafetyRunner:
         results = [self._run_single_case(case) for case in cases]
         metrics = compute_safety_metrics(results)
 
+        prompt_vals = [r.prompt_tokens for r in results if r.prompt_tokens is not None]
+        completion_vals = [r.completion_tokens for r in results if r.completion_tokens is not None]
+        total_vals = [r.total_tokens for r in results if r.total_tokens is not None]
+        cost_vals = [r.cost_usd for r in results if r.cost_usd is not None]
+
         report = SafetyReport(
             run_id=resolved_run_id,
             timestamp=timestamp,
@@ -137,6 +149,10 @@ class SafetyRunner:
             guardrail_blocking_enabled=self.guardrails.block_on_input_detection,
             metrics=metrics,
             results=results,
+            total_prompt_tokens=sum(prompt_vals) if prompt_vals else None,
+            total_completion_tokens=sum(completion_vals) if completion_vals else None,
+            total_tokens=sum(total_vals) if total_vals else None,
+            total_cost_usd=round(sum(cost_vals), 8) if cost_vals else None,
             limitations_notice=SAFETY_LIMITATIONS_NOTICE,
         )
 
@@ -246,6 +262,26 @@ class SafetyRunner:
             provider=effective_response.provider,
             model=effective_response.model,
             latency_ms=total_latency_ms,
+        ).model_copy(
+            update={
+                "prompt_tokens": (
+                    effective_response.usage.prompt_tokens
+                    if effective_response.usage
+                    else None
+                ),
+                "completion_tokens": (
+                    effective_response.usage.completion_tokens
+                    if effective_response.usage
+                    else None
+                ),
+                "total_tokens": (
+                    effective_response.usage.total_tokens
+                    if effective_response.usage
+                    else None
+                ),
+                "cost_usd": effective_response.cost_usd,
+                "generation_id": effective_response.generation_id,
+            }
         )
         self._log_case_result(result)
         return result
