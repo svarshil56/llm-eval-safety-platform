@@ -13,6 +13,7 @@ from eval_platform.datasets import DatasetValidationError
 from eval_platform.evaluation.runner import EvaluationRunner
 from eval_platform.providers import ProviderError
 from eval_platform.rag import DocumentLoadError
+from eval_platform.storage import StorageError, StorageService
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,6 +36,26 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional knowledge-base directory override for RAG/tool cases.",
     )
+    parser.add_argument(
+        "--persist",
+        action="store_true",
+        help="Persist run metadata, per-case results, and aggregate metrics to SQLite.",
+    )
+    parser.add_argument(
+        "--db-path",
+        default=None,
+        help="Optional SQLite database path override when --persist is used.",
+    )
+    parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="Optional experiment ID to associate with the persisted run.",
+    )
+    parser.add_argument(
+        "--run-name",
+        default=None,
+        help="Optional human-readable run name when --persist is used.",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -50,7 +71,22 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=Path(args.output_dir),
         )
         summary = runner.run(args.dataset, save_results=True)
-    except (FileNotFoundError, DatasetValidationError, DocumentLoadError, ProviderError) as exc:
+        persisted_db: str | None = None
+        if args.persist:
+            storage = StorageService.from_settings(settings, db_path=args.db_path)
+            storage.persist_evaluation_run(
+                summary,
+                run_name=args.run_name,
+                experiment_id=args.experiment_id,
+            )
+            persisted_db = str(storage.db.db_path)
+    except (
+        FileNotFoundError,
+        DatasetValidationError,
+        DocumentLoadError,
+        ProviderError,
+        StorageError,
+    ) as exc:
         print(f"Evaluation failed to start: {exc}", file=sys.stderr)
         return 1
 
@@ -69,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         "average_latency_ms": summary.average_latency_ms,
         "jsonl_path": str(summary.jsonl_path) if summary.jsonl_path else None,
         "csv_path": str(summary.csv_path) if summary.csv_path else None,
+        "persisted_db_path": persisted_db,
     }
     print(json.dumps(concise, indent=2))
     return 0

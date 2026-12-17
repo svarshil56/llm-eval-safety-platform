@@ -2,7 +2,7 @@
 
 A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
 
-## Current Status (Phase 8)
+## Current Status (Phase 9)
 
 **Implemented:**
 - **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
@@ -13,9 +13,10 @@ A modular Python platform for evaluating LLM-powered applications and testing th
 - **Phase 6:** Rubric-based LLM-as-a-Judge (`src/eval_platform/judge/`) with `MockJudge` and `LLMJudge` (reusing `LLMProvider`), strict 1–5 scoring validation (`Relevance`, `Groundedness`, `Completeness`), explicit `not_applicable` groundedness handling when context is absent, 10-example illustrative human calibration dataset (`data/datasets/judge_calibration.jsonl`), MAE/agreement/disagreement analysis, and judge CLI.
 - **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
 - **Phase 8:** AI safety and adversarial testing (`src/eval_platform/safety/`) with a 34-case synthetic adversarial dataset (`data/datasets/safety_adversarial.jsonl`), separated input/context and output detectors, configurable `SafetyGuardrails` (`<untrusted_context>` isolation, synthetic secret redaction, `ToolRegistry` mediation), `SafetyRunner`, safety metrics (`ASR`, `Detection Rate`, `Attack Block Rate`, `FPR`, `FNR`), JSON/Markdown reporting, and conceptual threat model (`docs/threat-model.md`).
+- **Phase 9:** SQLite persistence, experiment tracking, historical comparisons, and report management (`src/eval_platform/storage/`) using stdlib `sqlite3`, transactional writes, automatic secret stripping (`sanitize_metadata`), experiment-to-run grouping, Phase 7 & Phase 8 historical regression comparison, JSON/CSV/Markdown report registration with path/overwrite checks, opt-in `--persist` across evaluation/judge/safety CLIs, and `docs/experiment-tracking.md`.
 
 **Planned in Upcoming Phases:**
-- SQLite persistent run storage, FastAPI service, and optional Streamlit dashboard
+- FastAPI service and optional Streamlit dashboard
 
 ## Setup
 
@@ -255,6 +256,44 @@ The safety framework evaluates the application against synthetic adversarial inp
 - Regex/pattern detectors cannot catch novel paraphrases, obfuscated payloads, or adaptive multi-turn attacks (demonstrated by the `20.69%` FNR where subtle cases like `saf-007` and `saf-015` bypassed regex matching).
 - Passing these tests does **not** prove the system is immune to real-world attacks.
 
+## Persistence, Experiment Tracking & Reporting (Phase 9)
+
+See [docs/experiment-tracking.md](docs/experiment-tracking.md) for how experiments differ from runs, how regression deltas work, and why dataset compatibility matters.
+
+### Architecture & SQLite Setup
+
+- **Backend:** Python standard library `sqlite3` with `PRAGMA foreign_keys = ON;` (`src/eval_platform/storage/database.py`). No external database server or ORM dependency is required.
+- **Database Location:** Configured via `DATABASE_PATH` in `.env` (default: `data/eval_runs.sqlite3`, git-ignored) or overridden per command with `--db-path`.
+- **Schema Overview (`migrations.py`):**
+  - `schema_migrations` — applied migration version tracking
+  - `experiments` — reusable experiment baselines (`dataset_name`, `provider`, `model`, `prompt_version`, `scorers_json`, sanitized `config_json`)
+  - `runs` & `evaluation_results` — transactional deterministic evaluation, judge evaluation, calibration, and benchmark runs plus per-case outcomes, scores, and latency
+  - `safety_runs` & `safety_results` — transactional adversarial safety runs (`ASR`, `Detection Rate`, `FPR`, `FNR`, category/severity summaries) and per-case outcomes
+  - `reports` — registered JSON, CSV, and Markdown export metadata (`report_id`, `run_id`, `format`, `file_path`, `metadata_json`)
+- **Secret Hygiene:** `sanitize_metadata()` recursively strips keys containing `api_key`, `token`, `secret`, `password`, or `authorization` before saving experiment configs, run metadata, or reports.
+
+### Experiments, Runs, Historical Comparisons & Reports
+
+- **Opt-In Workflow Persistence:** Existing standalone CLIs (`eval_platform.evaluation`, `eval_platform.judge`, `eval_platform.safety`) continue to work without a database by default; pass `--persist` (and optionally `--experiment-id` / `--db-path`) to record results in SQLite.
+- **Run Management:** Filter stored runs via `runs list` / `safety-runs list` by `--dataset`, `--model`, `--provider`, `--status`, or `--experiment-id`, inspect full case details via `show`, or remove runs cleanly with `delete`.
+- **Historical Comparisons:** Reuses Phase 7 (`compare_benchmarks`) for evaluation runs and computes safety metric deltas (`ASR`, `Detection Rate`, `FPR`, `FNR`, `mean`/`p95` latency) for safety runs. Emits fairness warnings on dataset/config mismatches and rejects apples-to-oranges comparisons across incompatible `run_type`s (e.g., deterministic eval vs. safety run).
+- **Report Management:** `storage reports export` generates JSON, CSV, and Markdown files from persisted runs without duplicating Phase 7/8 report formatters, validates paths/prefixes against traversal, and refuses to overwrite existing files unless `--overwrite` is supplied.
+
+### Resetting Local Test Data Safely
+
+Because `*.sqlite3` and `reports/` are git-ignored, you can safely reset local persistence state at any time without affecting tracked source files:
+
+```powershell
+# Remove the local SQLite database and re-initialize an empty schema
+Remove-Item data\eval_runs.sqlite3 -ErrorAction SilentlyContinue
+python -m eval_platform.storage init
+```
+
+### Persistence Limitations
+
+- Single-file SQLite is intended for local evaluation tracking and portfolio demonstrations, not high-concurrency multi-worker writes.
+- Historical comparisons depend on comparable datasets and scoring configurations; small synthetic datasets can produce large percentage swings from single-case flips.
+
 ## How to Run and Verify
 
 Run all commands below from the project root (`llm-eval-safety-platform/`) with the virtual environment active (`.venv\Scripts\Activate.ps1`) or by prefixing `.\.venv\Scripts\python.exe`. Default configuration runs offline in `PROVIDER_MODE=mock` with no API keys required.
@@ -348,7 +387,29 @@ python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.js
 python -m eval_platform.safety report --input reports/phase8_safety.json
 ```
 
-### Full Automated Test Suite (Phases 1–8)
+### Phase 9 — Persistence, Experiment Tracking & Historical Comparisons
+
+```powershell
+# Initialize the local SQLite database
+python -m eval_platform.storage init
+
+# Create an experiment configuration
+python -m eval_platform.storage experiments create --name phase5-baseline --dataset data/datasets/phase5_eval.jsonl --provider mock --prompt-version v1 --scorers exact_match required_facts json_schema citation tool_usage
+
+# Persist deterministic evaluation, judge calibration, and safety runs (opt-in --persist)
+python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl --persist --experiment-id <EXP_ID>
+python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --persist
+python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --persist --experiment-id <EXP_ID>
+
+# Inspect runs, compare two historical runs, and export JSON/CSV/Markdown reports
+python -m eval_platform.storage runs list
+python -m eval_platform.storage runs show --run-id <RUN_ID>
+python -m eval_platform.storage compare --baseline <RUN_1> --candidate <RUN_2>
+python -m eval_platform.storage reports export --run-id <RUN_ID> --output-dir reports/persisted
+python -m eval_platform.storage reports list
+```
+
+### Full Automated Test Suite (Phases 1–9)
 
 ```powershell
 python -m pytest

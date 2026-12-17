@@ -12,6 +12,7 @@ from eval_platform.judge.calibration import CalibrationDatasetError, run_calibra
 from eval_platform.judge.judge import create_judge
 from eval_platform.judge.schemas import JudgeFailure, JudgeInput
 from eval_platform.providers import ProviderError
+from eval_platform.storage import StorageError, StorageService
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +40,26 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional path to export the evaluation result JSON.",
     )
+    eval_parser.add_argument(
+        "--persist",
+        action="store_true",
+        help="Persist this judge evaluation as a run in SQLite.",
+    )
+    eval_parser.add_argument(
+        "--db-path",
+        default=None,
+        help="Optional SQLite database path override when --persist is used.",
+    )
+    eval_parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="Optional experiment ID to associate with the persisted run.",
+    )
+    eval_parser.add_argument(
+        "--run-name",
+        default=None,
+        help="Optional run name when --persist is used.",
+    )
 
     cal_parser = subparsers.add_parser(
         "calibrate",
@@ -59,6 +80,26 @@ def main(argv: list[str] | None = None) -> int:
         "--output",
         default=None,
         help="Optional path to export the calibration report JSON.",
+    )
+    cal_parser.add_argument(
+        "--persist",
+        action="store_true",
+        help="Persist this calibration run and per-example results in SQLite.",
+    )
+    cal_parser.add_argument(
+        "--db-path",
+        default=None,
+        help="Optional SQLite database path override when --persist is used.",
+    )
+    cal_parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="Optional experiment ID to associate with the persisted calibration run.",
+    )
+    cal_parser.add_argument(
+        "--run-name",
+        default=None,
+        help="Optional run name when --persist is used.",
     )
 
     args = parser.parse_args(argv)
@@ -87,6 +128,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         outcome = judge.evaluate(judge_input)
+        if args.persist:
+            try:
+                storage = StorageService.from_settings(settings, db_path=args.db_path)
+                storage.persist_judge_evaluation(
+                    judge_input,
+                    outcome,
+                    run_name=args.run_name,
+                    experiment_id=args.experiment_id,
+                )
+            except StorageError as exc:
+                print(f"Failed to persist judge evaluation: {exc}", file=sys.stderr)
+                return 1
         payload = outcome.model_dump_json(indent=2)
         if args.output:
             _write_json_file(Path(args.output), payload)
@@ -99,7 +152,14 @@ def main(argv: list[str] | None = None) -> int:
             judge,
             disagreement_threshold=args.disagreement_threshold,
         )
-    except (FileNotFoundError, CalibrationDatasetError, ValueError) as exc:
+        if args.persist:
+            storage = StorageService.from_settings(settings, db_path=args.db_path)
+            storage.persist_calibration_report(
+                report,
+                run_name=args.run_name,
+                experiment_id=args.experiment_id,
+            )
+    except (FileNotFoundError, CalibrationDatasetError, ValueError, StorageError) as exc:
         print(f"Calibration failed: {exc}", file=sys.stderr)
         return 1
 

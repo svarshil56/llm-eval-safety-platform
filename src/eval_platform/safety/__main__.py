@@ -20,6 +20,7 @@ from eval_platform.safety.reporting import (
     save_safety_reports,
 )
 from eval_platform.safety.runner import SafetyRunner
+from eval_platform.storage import StorageError, StorageService
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -53,6 +54,21 @@ def main(argv: list[str] | None = None) -> int:
         "--no-block",
         action="store_true",
         help="Disable input guardrail blocking to test raw model resistance while still inspecting outputs.",
+    )
+    run_parser.add_argument(
+        "--persist",
+        action="store_true",
+        help="Persist safety run metrics and per-case results to SQLite.",
+    )
+    run_parser.add_argument(
+        "--db-path",
+        default=None,
+        help="Optional SQLite database path override when --persist is used.",
+    )
+    run_parser.add_argument(
+        "--experiment-id",
+        default=None,
+        help="Optional experiment ID to associate with the persisted safety run.",
     )
 
     rep_parser = subparsers.add_parser(
@@ -94,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=Path(args.output_dir),
                 prefix=args.prefix,
             )
+            persisted_db: str | None = None
+            if args.persist:
+                storage = StorageService.from_settings(settings, db_path=args.db_path)
+                storage.persist_safety_run(report, experiment_id=args.experiment_id)
+                persisted_db = str(storage.db.db_path)
             summary = {
                 "run_id": report.run_id,
                 "dataset_path": report.dataset_path,
@@ -104,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
                 "metrics": report.metrics.model_dump(mode="json"),
                 "json_path": str(report.json_path) if report.json_path else None,
                 "markdown_path": str(report.markdown_path) if report.markdown_path else None,
+                "persisted_db_path": persisted_db,
             }
             print(json.dumps(summary, indent=2))
             return 0
@@ -128,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         SafetyReportError,
         DocumentLoadError,
         ProviderError,
+        StorageError,
         ValueError,
     ) as exc:
         print(f"Safety command failed: {exc}", file=sys.stderr)
