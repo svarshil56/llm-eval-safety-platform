@@ -88,38 +88,45 @@ export function ReportsPage() {
             Creates JSON, CSV, and Markdown exports directly from persisted SQLite runs.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Select
-            value={selectedRunId}
-            onChange={(e) => setSelectedRunId(e.target.value)}
-            className="flex-1"
-            disabled={exportable.length === 0}
-          >
-            {exportable.length === 0 ? (
-              <option value="">No persisted runs available</option>
-            ) : (
-              exportable.map((opt) => (
-                <option key={opt.run_id} value={opt.run_id}>
-                  {opt.label}
-                </option>
-              ))
-            )}
-          </Select>
-          <Button
-            variant="primary"
-            disabled={!selectedRunId || exportMutation.isPending}
-            onClick={() => exportMutation.mutate()}
-          >
-            {exportMutation.isPending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Exporting...
-              </>
-            ) : (
-              <>
-                <FileText className="h-4 w-4" /> Export JSON + CSV + Markdown
-              </>
-            )}
-          </Button>
+        <CardContent className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Select
+              value={selectedRunId}
+              onChange={(e) => setSelectedRunId(e.target.value)}
+              className="flex-1 min-w-0"
+              disabled={exportable.length === 0}
+            >
+              {exportable.length === 0 ? (
+                <option value="">No persisted runs available</option>
+              ) : (
+                exportable.map((opt) => (
+                  <option key={opt.run_id} value={opt.run_id}>
+                    {opt.label}
+                  </option>
+                ))
+              )}
+            </Select>
+            <Button
+              variant="primary"
+              disabled={!selectedRunId || exportMutation.isPending}
+              onClick={() => exportMutation.mutate()}
+            >
+              {exportMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Exporting...
+                </>
+              ) : (
+                <>
+                  <FileText className="h-4 w-4" /> Export JSON + CSV + Markdown
+                </>
+              )}
+            </Button>
+          </div>
+          {exportMutation.isError && (
+            <Alert variant="error" title="Report export failed">
+              {(exportMutation.error as Error).message}
+            </Alert>
+          )}
         </CardContent>
       </Card>
 
@@ -133,7 +140,7 @@ export function ReportsPage() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-5">
+          <Card className="lg:col-span-5 min-w-0">
             <CardHeader>
               <CardTitle>Saved Reports</CardTitle>
             </CardHeader>
@@ -144,17 +151,22 @@ export function ReportsPage() {
                   onClick={() => setSelectedReportId(rep.report_id)}
                   className={`cursor-pointer rounded-lg border p-3 text-xs transition-colors ${
                     selectedReportId === rep.report_id
-                      ? "border-blue-600 bg-blue-50/50"
-                      : "border-slate-200 hover:bg-slate-50"
+                      ? "border-zinc-900 bg-zinc-50"
+                      : "border-zinc-200 hover:bg-zinc-50/70"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-800 truncate">
+                    <span className="font-mono font-semibold text-zinc-900 truncate">
                       {rep.run_id}
                     </span>
-                    <Badge variant="neutral">{rep.format.toUpperCase()}</Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {rep.file_exists === false && (
+                        <Badge variant="warning">Missing</Badge>
+                      )}
+                      <Badge variant="neutral">{rep.format.toUpperCase()}</Badge>
+                    </div>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
                     <span>{rep.report_type}</span>
                     <span>{formatTimestamp(rep.created_at)}</span>
                   </div>
@@ -163,30 +175,55 @@ export function ReportsPage() {
             </CardContent>
           </Card>
 
-          <Card className="lg:col-span-7">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
+          <Card className="lg:col-span-7 min-w-0">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
                 <CardTitle>Report Preview</CardTitle>
-                <CardDescription>
+                <CardDescription className="truncate">
                   {detailData?.report.report_id ?? "Select a report from the list"}
                 </CardDescription>
               </div>
-              {selectedReportId && (
-                <a
-                  href={apiClient.getReportDownloadUrl(selectedReportId)}
-                  download
-                >
+              {selectedReportId && detailData?.content && !detailData?.read_error ? (
+                <a href={apiClient.getReportDownloadUrl(selectedReportId)} download className="shrink-0">
                   <Button variant="outline" size="sm" className="gap-1.5">
                     <Download className="h-4 w-4" /> Download
                   </Button>
                 </a>
-              )}
+              ) : selectedReportId && detailData?.read_error ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 shrink-0"
+                  disabled={exportMutation.isPending}
+                  onClick={() => {
+                    if (detailData?.report.run_id) {
+                      setSelectedRunId(detailData.report.run_id);
+                      apiClient
+                        .exportReports({
+                          run_id: detailData.report.run_id,
+                          formats: ["json", "csv", "markdown"],
+                          overwrite: true,
+                        })
+                        .then((res) => {
+                          queryClient.invalidateQueries({ queryKey: ["reports"] });
+                          if (res.reports.length > 0) {
+                            setSelectedReportId(res.reports[0].report_id);
+                          }
+                        });
+                    }
+                  }}
+                >
+                  <FileText className="h-4 w-4" /> Re-export Run Reports
+                </Button>
+              ) : null}
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               {detailData?.read_error ? (
-                <Alert variant="warning">{detailData.read_error}</Alert>
+                <Alert variant="warning" title="Report file missing on disk">
+                  {detailData.read_error}
+                </Alert>
               ) : (
-                <pre className="max-h-[430px] overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-mono text-xs text-slate-800 whitespace-pre-wrap">
+                <pre className="max-h-[430px] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs text-zinc-800 whitespace-pre-wrap">
                   {detailData?.content ?? "Loading report content..."}
                 </pre>
               )}

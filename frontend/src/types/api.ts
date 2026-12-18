@@ -51,17 +51,54 @@ export interface SafeSettingsResponse {
 export interface ModelCatalogItem {
   id: string;
   label: string;
-  provider: ProviderMode;
+  name?: string;
+  provider: string;
   role: "main" | "judge" | "both";
   description: string;
   requires_api_key: boolean;
   available: boolean;
   is_mock: boolean;
+  context_length?: number | null;
+  prompt_price_per_million?: number | null;
+  completion_price_per_million?: number | null;
+  is_free?: boolean;
+  capabilities?: string[];
+  supports_json_mode?: boolean;
+  supports_tools?: boolean;
 }
 
 export interface ModelsCatalogResponse {
   effective_provider_mode: ProviderMode;
+  catalog_source?: "openrouter_live" | "configured_fallback";
+  total_count?: number;
+  catalog_error?: string | null;
   models: ModelCatalogItem[];
+}
+
+export interface ProviderStatusResponse {
+  connected: boolean;
+  credential_source: "session" | "env_fallback" | "none";
+  provider: "openrouter" | "openai_compatible" | null;
+  masked_key: string | null;
+  generation_model: string | null;
+  judge_model: string | null;
+  expires_at: string | null;
+  base_url: string;
+}
+
+export interface PlaygroundOutputItem {
+  provider: string;
+  model: string;
+  is_mock: boolean;
+  content: string | null;
+  finish_reason?: string | null;
+  latency_ms: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  total_tokens: number | null;
+  cost_usd: number | null;
+  cost_source: "api_usage" | "catalog_estimate" | "unavailable";
+  error: string | null;
 }
 
 export interface ProviderTestResponse {
@@ -345,6 +382,7 @@ export interface StoredReport {
   report_type: string;
   format: "json" | "csv" | "markdown";
   file_path: string | null;
+  file_exists?: boolean;
   created_at: string;
   metadata: Record<string, unknown>;
 }

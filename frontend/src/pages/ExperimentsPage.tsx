@@ -39,10 +39,16 @@ export function ExperimentsPage() {
   const [tab, setTab] = useState<ExpTab>("runs");
   const [filterKind, setFilterKind] = useState<"all" | "evaluation" | "safety">("all");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedExpId, setSelectedExpId] = useState<string | null>(null);
 
   // Create Experiment form
   const [expName, setExpName] = useState("");
   const [expDesc, setExpDesc] = useState("");
+  const [expDataset, setExpDataset] = useState("phase5_eval.jsonl");
+  const [expProvider, setExpProvider] = useState("mock");
+  const [expModel, setExpModel] = useState("mock-default");
+  const [expPromptVer, setExpPromptVer] = useState("v1");
+  const [failureRunFilter, setFailureRunFilter] = useState("");
 
   // Confidence Calibration state
   const [confSource, setConfSource] = useState<"dataset" | "run">("dataset");
@@ -51,6 +57,12 @@ export function ExperimentsPage() {
   const { data: runsData, isLoading: runsLoading } = useQuery({
     queryKey: ["runs", filterKind],
     queryFn: () => apiClient.listRuns({ kind: filterKind }),
+  });
+
+  const { data: datasetsData } = useQuery({
+    queryKey: ["datasets"],
+    queryFn: apiClient.listDatasets,
+    enabled: tab === "experiments",
   });
 
   const { data: runDetail } = useQuery({
@@ -64,9 +76,15 @@ export function ExperimentsPage() {
     queryFn: apiClient.listExperiments,
   });
 
+  const { data: expDetail } = useQuery({
+    queryKey: ["experiment-detail", selectedExpId],
+    queryFn: () => apiClient.getExperimentDetail(selectedExpId!),
+    enabled: Boolean(selectedExpId),
+  });
+
   const { data: failureData, refetch: refetchFailures } = useQuery({
-    queryKey: ["failures"],
-    queryFn: () => apiClient.analyzeFailures(),
+    queryKey: ["failures", failureRunFilter],
+    queryFn: () => apiClient.analyzeFailures(failureRunFilter || undefined),
     enabled: tab === "failures",
   });
 
@@ -87,9 +105,10 @@ export function ExperimentsPage() {
       apiClient.createExperiment({
         name: expName,
         description: expDesc,
-        dataset_name: "phase5_eval",
-        provider: "mock",
-        model: "mock-default",
+        dataset_name: expDataset,
+        provider: expProvider,
+        model: expModel.trim() || "mock-default",
+        prompt_version: expPromptVer.trim() || "v1",
         scorers: ["required_facts", "json_schema", "citation", "tool_usage"],
       }),
     onSuccess: () => {
@@ -121,18 +140,17 @@ export function ExperimentsPage() {
             ? "Browse past evaluations, inspect detailed weaknesses, and review grouped failure causes."
             : "Query persisted evaluation and safety runs, manage experiment configurations, review failure taxonomy, and analyze calibration."
         }
-        actions={
-          <TabsBar
-            active={tab}
-            onChange={setTab}
-            items={[
-              { id: "runs", label: "Run History" },
-              { id: "experiments", label: "Experiments" },
-              { id: "failures", label: "Failure Inspector" },
-              { id: "confidence", label: "Confidence" },
-            ]}
-          />
-        }
+      />
+
+      <TabsBar
+        active={tab}
+        onChange={setTab}
+        items={[
+          { id: "runs", label: "Run History" },
+          { id: "experiments", label: "Experiments" },
+          { id: "failures", label: "Failure Inspector" },
+          { id: "confidence", label: "Confidence" },
+        ]}
       />
 
       {/* RUN HISTORY */}
@@ -278,10 +296,10 @@ export function ExperimentsPage() {
       {/* EXPERIMENTS */}
       {tab === "experiments" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-5">
+          <Card className="lg:col-span-5 min-w-0">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Plus className="h-4 w-4 text-blue-600" />
+                <Plus className="h-4 w-4 text-teal-600" />
                 Create Experiment
               </CardTitle>
               <CardDescription>
@@ -299,6 +317,43 @@ export function ExperimentsPage() {
                 onChange={(e) => setExpDesc(e.target.value)}
                 placeholder="Short description..."
               />
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Select
+                  value={expDataset}
+                  onChange={(e) => setExpDataset(e.target.value)}
+                >
+                  {(datasetsData?.datasets ?? [{ name: "phase5_eval.jsonl" }]).map((d) => (
+                    <option key={d.name} value={d.name}>
+                      {d.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={expProvider}
+                  onChange={(e) => {
+                    setExpProvider(e.target.value);
+                    if (e.target.value === "mock") setExpModel("mock-default");
+                  }}
+                >
+                  <option value="mock">Mock</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai_compatible">OpenAI-Compat</option>
+                </Select>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Input
+                  value={expModel}
+                  onChange={(e) => setExpModel(e.target.value)}
+                  placeholder="Model slug"
+                  className="font-mono text-xs"
+                />
+                <Input
+                  value={expPromptVer}
+                  onChange={(e) => setExpPromptVer(e.target.value)}
+                  placeholder="Prompt version (v1)"
+                  className="font-mono text-xs"
+                />
+              </div>
               {createExpMutation.isError && (
                 <Alert variant="error">{(createExpMutation.error as Error).message}</Alert>
               )}
@@ -317,16 +372,24 @@ export function ExperimentsPage() {
             </CardContent>
           </Card>
 
-          <Card className="lg:col-span-7">
+          <Card className="lg:col-span-7 min-w-0">
             <CardHeader>
               <CardTitle>Tracked Experiments</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {(expData?.experiments ?? []).length === 0 ? (
-                <p className="text-sm text-slate-500">No experiments created yet.</p>
+                <p className="text-sm text-zinc-500">No experiments created yet.</p>
               ) : (
                 (expData?.experiments ?? []).map((exp) => (
-                  <div key={exp.experiment_id} className="rounded-lg border border-slate-200 p-3.5 text-xs">
+                  <div
+                    key={exp.experiment_id}
+                    onClick={() => setSelectedExpId(exp.experiment_id)}
+                    className={`cursor-pointer rounded-lg border p-3.5 text-xs transition-colors ${
+                      selectedExpId === exp.experiment_id
+                        ? "border-zinc-900 bg-zinc-50"
+                        : "border-zinc-200 hover:bg-zinc-50"
+                    }`}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-sm text-slate-900">{exp.name}</span>
                       <Badge variant="neutral">{exp.run_ids.length} runs</Badge>
@@ -334,6 +397,32 @@ export function ExperimentsPage() {
                     {exp.description && <p className="mt-1 text-slate-600">{exp.description}</p>}
                   </div>
                 ))
+              )}
+              {expDetail && (
+                <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5 text-xs space-y-2">
+                  <div className="font-semibold text-slate-900">
+                    Associated Runs · {expDetail.experiment.name}
+                  </div>
+                  <div className="text-slate-600">
+                    Dataset: <code>{expDetail.experiment.dataset_name ?? "any"}</code> · Model:{" "}
+                    <code>{expDetail.experiment.model ?? "any"}</code> · Prompt:{" "}
+                    <code>{expDetail.experiment.prompt_version ?? "v1"}</code>
+                  </div>
+                  {expDetail.evaluation_runs.map((er) => (
+                    <div key={er.run_id} className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 border border-slate-200">
+                      <span className="font-mono">{er.run_id}</span>
+                      <Badge variant={er.failed_examples === 0 ? "success" : "warning"}>
+                        {er.passed_examples}/{er.total_examples} passed
+                      </Badge>
+                    </div>
+                  ))}
+                  {expDetail.safety_runs.map((sr) => (
+                    <div key={sr.safety_run_id} className="flex items-center justify-between rounded bg-white px-2.5 py-1.5 border border-slate-200">
+                      <span className="font-mono">{sr.safety_run_id}</span>
+                      <Badge variant="indigo">Safety ({sr.passed_cases}/{sr.total_cases})</Badge>
+                    </div>
+                  ))}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -343,13 +432,32 @@ export function ExperimentsPage() {
       {/* FAILURE INTELLIGENCE */}
       {tab === "failures" && (
         <Card>
-          <CardHeader>
-            <CardTitle>Failure Taxonomy &amp; Human Review</CardTitle>
-            <CardDescription>
-              Groups failing test cases across persisted runs and separates observed symptoms from manual review decisions.
-            </CardDescription>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>Failure Taxonomy &amp; Human Review</CardTitle>
+              <CardDescription>
+                Groups failing test cases across persisted runs and separates observed symptoms from manual review decisions.
+              </CardDescription>
+            </div>
+            <Select
+              value={failureRunFilter}
+              onChange={(e) => setFailureRunFilter(e.target.value)}
+              className="w-full sm:w-56"
+            >
+              <option value="">All Persisted Eval Runs</option>
+              {evalRuns.map((r) => (
+                <option key={r.run_id} value={r.run_id}>
+                  {r.run_id}
+                </option>
+              ))}
+            </Select>
           </CardHeader>
           <CardContent className="space-y-4">
+            {reviewMutation.isError && (
+              <Alert variant="error" title="Failed to save review">
+                {(reviewMutation.error as Error).message}
+              </Alert>
+            )}
             {failureData && (
               <>
                 <Alert variant="info">
@@ -480,22 +588,22 @@ export function ExperimentsPage() {
                           (b) => Number(b.count ?? 0) > 0
                         )}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                        <XAxis dataKey="bucket_label" tick={{ fontSize: 11, fill: "#64748B" }} />
-                        <YAxis domain={[0, 1]} tick={{ fontSize: 11, fill: "#64748B" }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                        <XAxis dataKey="bucket_label" tick={{ fontSize: 11, fill: "#71717A" }} />
+                        <YAxis domain={[0, 1]} tick={{ fontSize: 11, fill: "#71717A" }} />
                         <Tooltip />
                         <Line
                           type="monotone"
                           dataKey="mean_confidence"
                           name="Mean Confidence"
-                          stroke="#64748B"
+                          stroke="#71717A"
                           strokeDasharray="4 4"
                         />
                         <Line
                           type="monotone"
                           dataKey="empirical_accuracy"
                           name="Empirical Accuracy"
-                          stroke="#2563EB"
+                          stroke="#0D9488"
                           strokeWidth={2.2}
                         />
                       </LineChart>

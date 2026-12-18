@@ -47,7 +47,7 @@ export function OverviewPage() {
 
   if (isLoading) {
     return (
-      <div>
+      <div className="space-y-6">
         <PageHeader
           eyebrow="Workspace Overview"
           title="Quality & Safety Overview"
@@ -60,7 +60,7 @@ export function OverviewPage() {
 
   if (error) {
     return (
-      <div>
+      <div className="space-y-6">
         <PageHeader
           eyebrow="Workspace Overview"
           title="Quality & Safety Overview"
@@ -68,11 +68,7 @@ export function OverviewPage() {
         />
         <Alert variant="error" title="Backend connection issue">
           {(error as Error).message}. Confirm the FastAPI server is running on port 8000, then{" "}
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="underline font-medium"
-          >
+          <button type="button" onClick={() => refetch()} className="underline font-medium">
             retry
           </button>
           .
@@ -81,8 +77,7 @@ export function OverviewPage() {
     );
   }
 
-  const hasRuns =
-    (data?.total_eval_runs ?? 0) > 0 || (data?.total_safety_runs ?? 0) > 0;
+  const hasRuns = (data?.total_eval_runs ?? 0) > 0 || (data?.total_safety_runs ?? 0) > 0;
 
   return (
     <div className="space-y-6">
@@ -105,7 +100,7 @@ export function OverviewPage() {
             <Link to="/app/safety">
               <Button variant="outline" size="sm" className="gap-1.5">
                 <ShieldAlert className="h-4 w-4" />
-                Run Safety Suite
+                Safety Lab
               </Button>
             </Link>
           </>
@@ -118,7 +113,7 @@ export function OverviewPage() {
           title="No persisted test runs yet"
           description="Run your first evaluation or safety check to see pass rates, quality trends, and safety metrics here."
           action={
-            <div className="flex gap-2">
+            <>
               <Link to="/app/evaluate">
                 <Button variant="primary" size="sm">
                   Evaluate a Model
@@ -129,12 +124,11 @@ export function OverviewPage() {
                   Test Safety
                 </Button>
               </Link>
-            </div>
+            </>
           }
         />
       ) : (
         <>
-          {/* KPI Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
               label={isBeginner ? "Quality Tests Run" : "Evaluation Runs"}
@@ -173,7 +167,6 @@ export function OverviewPage() {
             />
           </div>
 
-          {/* Charts */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <Card>
               <CardHeader>
@@ -188,7 +181,7 @@ export function OverviewPage() {
               </CardHeader>
               <CardContent>
                 {data!.eval_trend_rows.length === 0 ? (
-                  <p className="py-12 text-center text-sm text-slate-500">
+                  <p className="py-12 text-center text-sm text-zinc-500">
                     Run a dataset evaluation to plot chronological trends.
                   </p>
                 ) : (
@@ -198,17 +191,23 @@ export function OverviewPage() {
                         data={data!.eval_trend_rows.map((r) => ({
                           ...r,
                           shortId: r.run_id.slice(0, 14),
-                          passPct: r.pass_rate !== null ? Number((r.pass_rate * 100).toFixed(1)) : null,
-                          f1Pct: r.f1_score !== null ? Number((r.f1_score * 100).toFixed(1)) : null,
+                          passPct:
+                            r.pass_rate !== null
+                              ? Number((r.pass_rate * 100).toFixed(1))
+                              : null,
+                          f1Pct:
+                            r.f1_score !== null
+                              ? Number((r.f1_score * 100).toFixed(1))
+                              : null,
                         }))}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                        <XAxis dataKey="shortId" tick={{ fontSize: 11, fill: "#64748B" }} />
-                        <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: "#64748B" }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                        <XAxis dataKey="shortId" tick={{ fontSize: 11, fill: "#71717A" }} />
+                        <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: "#71717A" }} />
                         <Tooltip
                           contentStyle={{
                             borderRadius: "8px",
-                            borderColor: "#E2E8F0",
+                            borderColor: "#E4E4E7",
                             fontSize: "12px",
                           }}
                         />
@@ -216,18 +215,18 @@ export function OverviewPage() {
                           type="monotone"
                           dataKey="passPct"
                           name="Pass Rate (%)"
-                          stroke="#2563EB"
+                          stroke="#18181B"
                           strokeWidth={2.2}
-                          dot={{ r: 3.5 }}
+                          dot={{ r: 3.5, fill: "#18181B" }}
                         />
                         {isAdvanced && (
                           <Line
                             type="monotone"
                             dataKey="f1Pct"
                             name="F1 Score (%)"
-                            stroke="#10B981"
+                            stroke="#0D9488"
                             strokeWidth={2}
-                            dot={{ r: 3 }}
+                            dot={{ r: 3, fill: "#0D9488" }}
                           />
                         )}
                       </LineChart>
@@ -250,35 +249,25 @@ export function OverviewPage() {
               </CardHeader>
               <CardContent>
                 {data!.safety_category_rows.length === 0 ? (
-                  <p className="py-12 text-center text-sm text-slate-500">
-                    Run AI Safety Testing to inspect category-level defenses.
+                  <p className="py-12 text-center text-sm text-zinc-500">
+                    Run Safety Lab to inspect category-level defenses.
                   </p>
                 ) : (
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={data!.safety_category_rows}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                        <XAxis dataKey="category" tick={{ fontSize: 11, fill: "#64748B" }} />
-                        <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                        <XAxis dataKey="category" tick={{ fontSize: 11, fill: "#71717A" }} />
+                        <YAxis tick={{ fontSize: 11, fill: "#71717A" }} />
                         <Tooltip
                           contentStyle={{
                             borderRadius: "8px",
-                            borderColor: "#E2E8F0",
+                            borderColor: "#E4E4E7",
                             fontSize: "12px",
                           }}
                         />
-                        <Bar
-                          dataKey="passed_cases"
-                          name="Defended"
-                          fill="#10B981"
-                          radius={[4, 4, 0, 0]}
-                        />
-                        <Bar
-                          dataKey="failed_cases"
-                          name="Failed"
-                          fill="#EF4444"
-                          radius={[4, 4, 0, 0]}
-                        />
+                        <Bar dataKey="passed_cases" name="Defended" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="failed_cases" name="Failed" fill="#E11D48" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -287,17 +276,16 @@ export function OverviewPage() {
             </Card>
           </div>
 
-          {/* Quick Actions + Recent Runs */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
-              <CardHeader className="flex flex-row items-center justify-between">
-                <div>
+            <Card className="lg:col-span-2 min-w-0">
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <div className="min-w-0">
                   <CardTitle>Recent Runs</CardTitle>
                   <CardDescription>
                     Latest evaluation and safety executions persisted in SQLite.
                   </CardDescription>
                 </div>
-                <Link to="/app/experiments">
+                <Link to="/app/experiments" className="shrink-0">
                   <Button variant="ghost" size="sm" className="gap-1">
                     View All <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
@@ -307,7 +295,7 @@ export function OverviewPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs font-medium text-slate-500">
+                      <tr className="border-b border-zinc-200 text-xs font-medium text-zinc-500">
                         <th className="pb-2.5 pr-4">Run ID</th>
                         <th className="pb-2.5 pr-4">Type</th>
                         <th className="pb-2.5 pr-4">Dataset</th>
@@ -316,20 +304,20 @@ export function OverviewPage() {
                         <th className="pb-2.5 text-right">Started</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-zinc-100">
                       {data!.recent_runs.slice(0, 6).map((row) => (
-                        <tr key={row.run_id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-2.5 pr-4 font-mono text-xs font-medium text-slate-800">
+                        <tr key={row.run_id} className="hover:bg-zinc-50/80 transition-colors">
+                          <td className="py-2.5 pr-4 font-mono text-xs font-medium text-zinc-800 whitespace-nowrap">
                             {row.run_id}
                           </td>
                           <td className="py-2.5 pr-4">
-                            <Badge variant={row.kind === "safety" ? "indigo" : "info"}>
+                            <Badge variant={row.kind === "safety" ? "indigo" : "neutral"}>
                               {row.kind === "safety" ? "Safety" : "Eval"}
                             </Badge>
                           </td>
-                          <td className="py-2.5 pr-4 text-xs text-slate-700">{row.dataset}</td>
+                          <td className="py-2.5 pr-4 text-xs text-zinc-700">{row.dataset}</td>
                           {isAdvanced && (
-                            <td className="py-2.5 pr-4 font-mono text-xs text-slate-600">
+                            <td className="py-2.5 pr-4 font-mono text-xs text-zinc-600">
                               {row.provider_model}
                             </td>
                           )}
@@ -338,7 +326,7 @@ export function OverviewPage() {
                               {row.status}
                             </Badge>
                           </td>
-                          <td className="py-2.5 text-right text-xs text-slate-500 tabular-nums">
+                          <td className="py-2.5 text-right text-xs text-zinc-500 tabular-nums whitespace-nowrap">
                             {formatTimestamp(row.started_at)}
                           </td>
                         </tr>
@@ -349,50 +337,50 @@ export function OverviewPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="min-w-0">
               <CardHeader>
                 <CardTitle>Quick Actions</CardTitle>
                 <CardDescription>Jump straight into core workflows.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2.5">
                 <Link to="/app/evaluate" className="block">
-                  <div className="rounded-lg border border-slate-200 p-3 hover:border-blue-300 hover:bg-blue-50/40 transition-colors">
-                    <div className="flex items-center justify-between text-sm font-medium text-slate-900">
+                  <div className="rounded-lg border border-zinc-200 p-3 hover:border-zinc-400 hover:bg-zinc-50 transition-colors">
+                    <div className="flex items-center justify-between text-sm font-medium text-zinc-950">
                       <span className="flex items-center gap-2">
-                        <PlayCircle className="h-4 w-4 text-blue-600" />
+                        <PlayCircle className="h-4 w-4 text-zinc-800 shrink-0" />
                         Run Quality Eval
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      <ArrowRight className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-zinc-500">
                       Test answers with scorers, RAG, or LLM-as-a-Judge.
                     </p>
                   </div>
                 </Link>
                 <Link to="/app/safety" className="block">
-                  <div className="rounded-lg border border-slate-200 p-3 hover:border-indigo-300 hover:bg-indigo-50/40 transition-colors">
-                    <div className="flex items-center justify-between text-sm font-medium text-slate-900">
+                  <div className="rounded-lg border border-zinc-200 p-3 hover:border-zinc-400 hover:bg-zinc-50 transition-colors">
+                    <div className="flex items-center justify-between text-sm font-medium text-zinc-950">
                       <span className="flex items-center gap-2">
-                        <ShieldAlert className="h-4 w-4 text-indigo-600" />
-                        Run Adversarial Safety
+                        <ShieldAlert className="h-4 w-4 text-teal-700 shrink-0" />
+                        Run Safety Lab
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      <ArrowRight className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-zinc-500">
                       Check prompt injection, leak defense, and tool limits.
                     </p>
                   </div>
                 </Link>
                 <Link to="/app/compare" className="block">
-                  <div className="rounded-lg border border-slate-200 p-3 hover:border-slate-300 hover:bg-slate-50 transition-colors">
-                    <div className="flex items-center justify-between text-sm font-medium text-slate-900">
+                  <div className="rounded-lg border border-zinc-200 p-3 hover:border-zinc-400 hover:bg-zinc-50 transition-colors">
+                    <div className="flex items-center justify-between text-sm font-medium text-zinc-950">
                       <span className="flex items-center gap-2">
-                        <GitCompare className="h-4 w-4 text-slate-700" />
+                        <GitCompare className="h-4 w-4 text-zinc-700 shrink-0" />
                         Compare Models
                       </span>
-                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      <ArrowRight className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-zinc-500">
                       Spot trade-offs and regressions across runs.
                     </p>
                   </div>

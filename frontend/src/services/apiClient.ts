@@ -8,7 +8,9 @@ import type {
   JobRecord,
   ModelsCatalogResponse,
   OverviewMetricsResponse,
+  PlaygroundOutputItem,
   ProviderMode,
+  ProviderStatusResponse,
   ProviderTestResponse,
   SafeSettingsResponse,
   SafetyReportPayload,
@@ -57,17 +59,49 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export const apiClient = {
   getHealth: () => request<HealthResponse>("/api/health"),
   getSettings: () => request<SafeSettingsResponse>("/api/settings"),
-  getModels: () => request<ModelsCatalogResponse>("/api/models"),
+  getProviderStatus: () => request<ProviderStatusResponse>("/api/providers/status"),
+  connectProvider: (payload: {
+    provider: "openrouter" | "openai_compatible";
+    api_key: string;
+    generation_model?: string;
+    judge_model?: string;
+    verify_connection?: boolean;
+  }) =>
+    request<ProviderStatusResponse>("/api/providers/connect", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSelectedModels: (payload: { generation_model?: string; judge_model?: string }) =>
+    request<ProviderStatusResponse>("/api/providers/models/select", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  disconnectProvider: () =>
+    request<ProviderStatusResponse>("/api/providers/disconnect", { method: "POST" }),
+  getModels: (refresh = false) =>
+    request<ModelsCatalogResponse>(`/api/providers/models${refresh ? "?refresh=true" : ""}`),
   testProvider: (payload: {
     provider_mode: ProviderMode;
     role?: "main" | "judge";
     model_name?: string;
+    api_key_override?: string;
     prompt?: string;
   }) =>
     request<ProviderTestResponse>("/api/providers/test", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  playgroundGenerate: (payload: Record<string, unknown>) =>
+    request<PlaygroundOutputItem>("/api/playground/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  playgroundCompare: (payload: Record<string, unknown>) =>
+    request<{ prompt: string; left: PlaygroundOutputItem; right: PlaygroundOutputItem }>(
+      "/api/playground/compare",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
 
   getDashboardSummary: () => request<OverviewMetricsResponse>("/api/dashboard/summary"),
 
@@ -82,6 +116,10 @@ export const apiClient = {
       { method: "POST", body: formData }
     );
   },
+  deleteDataset: (name: string) =>
+    request<{ deleted: boolean; name: string }>(`/api/datasets/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    }),
 
   listScorers: () => request<{ scorers: string[] }>("/api/scorers"),
   runEvaluation: (payload: Record<string, unknown>) =>
@@ -95,6 +133,8 @@ export const apiClient = {
     question: string;
     provider_mode: ProviderMode;
     model_name?: string;
+    judge_model_name?: string;
+    run_judge?: boolean;
     top_k?: number;
   }) =>
     request<Record<string, unknown>>("/api/rag/evaluate", {
@@ -133,6 +173,12 @@ export const apiClient = {
     request<{ runs: Array<Record<string, unknown>> }>("/api/safety/multiturn/runs"),
 
   listExperiments: () => request<{ experiments: ExperimentRecord[] }>("/api/experiments"),
+  getExperimentDetail: (experimentId: string) =>
+    request<{
+      experiment: ExperimentRecord;
+      evaluation_runs: StoredRun[];
+      safety_runs: StoredSafetyRun[];
+    }>(`/api/experiments/${encodeURIComponent(experimentId)}`),
   createExperiment: (payload: Record<string, unknown>) =>
     request<{ experiment: ExperimentRecord }>("/api/experiments", {
       method: "POST",
@@ -170,6 +216,16 @@ export const apiClient = {
       comparison: Record<string, unknown>;
       regression: Record<string, unknown> | null;
     }>("/api/compare", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  compareModels: (payload: Record<string, unknown>) =>
+    request<{
+      dataset_name: string;
+      entries: Array<Record<string, unknown>>;
+      tradeoff_notes: string[];
+      pairwise_comparison: Record<string, unknown> | null;
+    }>("/api/compare/models", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

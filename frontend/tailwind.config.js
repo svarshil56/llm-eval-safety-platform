@@ -17,39 +17,41 @@ export default {
       colors: {
         surface: {
           DEFAULT: "#FFFFFF",
-          subtle: "#F8FAFC",
-          muted: "#F1F5F9",
+          subtle: "#FAFAFA",
+          muted: "#F4F4F5",
         },
         ink: {
-          DEFAULT: "#0F172A",
-          muted: "#475569",
-          subtle: "#64748B",
+          DEFAULT: "#09090B",
+          muted: "#52525B",
+          subtle: "#71717A",
         },
-        brand: {
-          50: "#EFF6FF",
-          100: "#DBEAFE",
-          500: "#3B82F6",
-          600: "#2563EB",
-          700: "#1D4ED8",
+        accent: {
+          DEFAULT: "#18181B",
+          teal: "#0D9488",
         },
       },
       boxShadow: {
-        card: "0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.03)",
-        elevated: "0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04)",
+        card: "0 1px 2px rgba(9, 9, 11, 0.04)",
+        elevated: "0 12px 32px -8px rgba(9, 9, 11, 0.08), 0 2px 6px -1px rgba(9, 9, 11, 0.04)",
       },
       keyframes: {
         pageEnter: {
-          "0%": { opacity: "0", transform: "translateY(6px)" },
+          "0%": { opacity: "0", transform: "translateY(8px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
         shimmer: {
           "0%": { backgroundPosition: "-400px 0" },
           "100%": { backgroundPosition: "400px 0" },
         },
+        progressSlide: {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(220%)" },
+        },
       },
       animation: {
-        "page-enter": "pageEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards",
-        shimmer: "shimmer 1.6s infinite linear",
+        "page-enter": "pageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
+        shimmer: "shimmer 1.5s infinite linear",
+        "progress-slide": "progressSlide 1.1s ease-in-out infinite",
       },
     },
   },

@@ -6,19 +6,19 @@ import { cn } from "@/lib/utils";
 
 export function PublicLayout() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white transition-transform duration-150 group-hover:scale-105">
-              <ShieldCheck className="h-4.5 w-4.5 text-blue-400" />
+    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-zinc-950">
+      <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 group">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-950 text-white transition-transform duration-150 group-hover:scale-105">
+              <ShieldCheck className="h-4 w-4 text-teal-400" />
             </div>
-            <div className="leading-tight">
-              <span className="font-semibold tracking-tight text-slate-900">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold tracking-tight text-zinc-950">
                 AI Eval Studio
               </span>
-              <span className="ml-2 hidden rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 sm:inline-block">
-                LLM Quality &amp; Safety
+              <span className="hidden rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-600 sm:inline-block">
+                v1.0
               </span>
             </div>
           </Link>
@@ -29,8 +29,8 @@ export function PublicLayout() {
               end
               className={({ isActive }) =>
                 cn(
-                  "text-sm font-medium transition-colors px-2 py-1 rounded-md",
-                  isActive ? "text-blue-600" : "text-slate-600 hover:text-slate-900"
+                  "text-sm font-medium transition-colors px-2 py-1 rounded-md whitespace-nowrap",
+                  isActive ? "text-zinc-950 font-semibold" : "text-zinc-500 hover:text-zinc-950"
                 )
               }
             >
@@ -40,14 +40,25 @@ export function PublicLayout() {
               to="/about"
               className={({ isActive }) =>
                 cn(
-                  "text-sm font-medium transition-colors px-2 py-1 rounded-md",
-                  isActive ? "text-blue-600" : "text-slate-600 hover:text-slate-900"
+                  "text-sm font-medium transition-colors px-2 py-1 rounded-md whitespace-nowrap",
+                  isActive ? "text-zinc-950 font-semibold" : "text-zinc-500 hover:text-zinc-950"
                 )
               }
             >
-              How It Works
+              About
             </NavLink>
-            <Link to="/app/overview">
+            <NavLink
+              to="/docs"
+              className={({ isActive }) =>
+                cn(
+                  "text-sm font-medium transition-colors px-2 py-1 rounded-md whitespace-nowrap hidden xs:inline-block sm:inline-block",
+                  isActive ? "text-zinc-950 font-semibold" : "text-zinc-500 hover:text-zinc-950"
+                )
+              }
+            >
+              Docs
+            </NavLink>
+            <Link to="/app/overview" className="shrink-0">
               <Button variant="primary" size="sm" className="gap-1.5">
                 Open Workspace
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -61,16 +72,19 @@ export function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-slate-200/80 bg-slate-50/70">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className="border-t border-zinc-200/80 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
-            <span className="font-semibold text-slate-700">AI Eval Studio</span> — Test your AI. Measure its quality. Discover its weaknesses.
+            <span className="font-semibold text-zinc-900">AI Eval Studio</span> — Test your AI. Measure its quality. Discover its weaknesses.
           </div>
-          <div className="flex items-center gap-4">
-            <Link to="/about" className="hover:text-slate-900">
-              Architecture &amp; Methodology
+          <div className="flex flex-wrap items-center gap-4">
+            <Link to="/about" className="hover:text-zinc-950 transition-colors">
+              Architecture
             </Link>
-            <Link to="/app/settings" className="hover:text-slate-900">
+            <Link to="/docs" className="hover:text-zinc-950 transition-colors">
+              Documentation
+            </Link>
+            <Link to="/app/settings" className="hover:text-zinc-950 transition-colors">
               Provider Setup
             </Link>
           </div>

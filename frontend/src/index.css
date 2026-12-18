@@ -3,17 +3,12 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-  }
-
   html {
     scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-[#F8FAFC] text-slate-900 font-sans antialiased;
+    @apply bg-[#FAFAFA] text-zinc-900 font-sans antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
@@ -24,24 +19,29 @@
   }
 
   .skeleton-shimmer {
-    background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 50%, #f1f5f9 100%);
+    background: linear-gradient(90deg, #f4f4f5 0%, #e4e4e7 50%, #f4f4f5 100%);
     background-size: 800px 100%;
-    animation: shimmer 1.5s infinite linear;
+    animation: shimmer 1.4s infinite linear;
+  }
+
+  .smooth-card {
+    transition: border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-/* Subtle custom scrollbars for code/table panels */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #d4d4d8;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #a1a1aa;
 }

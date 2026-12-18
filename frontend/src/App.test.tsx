@@ -95,22 +95,136 @@ function mockFetchHandlers(overrides?: Record<string, () => Promise<Response>>) 
       );
     }
 
-    if (url.includes("/api/models")) {
+    if (url.includes("/api/providers/status")) {
+      return new Response(
+        JSON.stringify({
+          connected: false,
+          credential_source: "none",
+          provider: null,
+          masked_key: null,
+          generation_model: "mock-default",
+          judge_model: "mock-default",
+          expires_at: null,
+          base_url: "https://openrouter.ai/api/v1",
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes("/api/providers/connect")) {
+      return new Response(
+        JSON.stringify({
+          connected: true,
+          credential_source: "session",
+          provider: "openrouter",
+          masked_key: "sk-or-...9999",
+          generation_model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+          judge_model: "z-ai/glm-5.3:free",
+          expires_at: "2026-12-18T04:00:00Z",
+          base_url: "https://openrouter.ai/api/v1",
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes("/api/providers/models") || url.includes("/api/models")) {
       return new Response(
         JSON.stringify({
           effective_provider_mode: "mock",
+          catalog_source: "openrouter_live",
+          total_count: 2,
           models: [
             {
               id: "mock-default",
               label: "Offline Mock Model",
+              name: "Offline Mock Simulator",
               provider: "mock",
               role: "both",
               description: "Offline simulator",
               requires_api_key: false,
               available: true,
               is_mock: true,
+              is_free: true,
+              capabilities: ["chat", "json_mode", "tools"],
+            },
+            {
+              id: "nvidia/nemotron-3-ultra-550b-a55b:free",
+              label: "Nemotron 3 Ultra",
+              name: "Nemotron 3 Ultra",
+              provider: "openrouter",
+              role: "both",
+              description: "Free model",
+              requires_api_key: true,
+              available: true,
+              is_mock: false,
+              context_length: 131072,
+              is_free: true,
+              capabilities: ["chat", "json_mode"],
+              supports_json_mode: true,
             },
           ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes("/api/playground/generate")) {
+      return new Response(
+        JSON.stringify({
+          provider: "mock",
+          model: "mock-default",
+          is_mock: true,
+          content: "HTTP 201 Created means a resource was created.",
+          latency_ms: 0.4,
+          prompt_tokens: null,
+          completion_tokens: null,
+          total_tokens: null,
+          cost_usd: null,
+          cost_source: "unavailable",
+          error: null,
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes("/api/compare/models")) {
+      return new Response(
+        JSON.stringify({
+          dataset_name: "sample_eval.jsonl",
+          entries: [
+            {
+              label: "Model A (mock-default)",
+              run_id: "eval-cmp-1",
+              provider: "mock",
+              model: "mock-default",
+              is_mock: true,
+              total_cases: 10,
+              passed_cases: 9,
+              failed_cases: 1,
+              pass_rate: 0.9,
+              average_score: 0.9,
+              average_latency_ms: 0.5,
+              total_tokens: null,
+              total_cost_usd: null,
+            },
+            {
+              label: "Model B (mock-default)",
+              run_id: "eval-cmp-2",
+              provider: "mock",
+              model: "mock-default",
+              is_mock: true,
+              total_cases: 10,
+              passed_cases: 9,
+              failed_cases: 1,
+              pass_rate: 0.9,
+              average_score: 0.9,
+              average_latency_ms: 0.6,
+              total_tokens: null,
+              total_cost_usd: null,
+            },
+          ],
+          tradeoff_notes: ["No single universal winner declared."],
+          pairwise_comparison: null,
         }),
         { status: 200 }
       );
@@ -252,7 +366,7 @@ describe("AI Eval Studio Routes & UX", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders public Landing and About pages with product vision and CTA", () => {
+  it("renders public Landing, About, and Docs pages cleanly", () => {
     renderRoute("/");
     expect(screen.getAllByText(/Test your AI\./i).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: /Open Workspace/i }).length).toBeGreaterThan(0);
@@ -260,6 +374,10 @@ describe("AI Eval Studio Routes & UX", () => {
     cleanup();
     renderRoute("/about");
     expect(screen.getByText(/Built for clarity first/i)).toBeInTheDocument();
+
+    cleanup();
+    renderRoute("/docs");
+    expect(screen.getByText(/Getting Started with AI Eval Studio/i)).toBeInTheDocument();
   });
 
   it("handles Overview loading, empty state, error state, and populated metrics", async () => {
@@ -271,10 +389,11 @@ describe("AI Eval Studio Routes & UX", () => {
     });
     expect(screen.getByText("eval-001")).toBeInTheDocument();
 
-    // Switch Beginner -> Advanced mode in topbar
+    // Switch Beginner -> Advanced mode in topbar & confirm localStorage persists only mode
     const advBtn = screen.getByRole("button", { name: /Advanced/i });
     fireEvent.click(advBtn);
     expect(screen.getByText("Evaluation Runs")).toBeInTheDocument();
+    expect(window.localStorage.getItem("ai_eval_studio_user_mode")).toBe("advanced");
 
     // 2. Empty DB state
     vi.restoreAllMocks();
@@ -319,8 +438,10 @@ describe("AI Eval Studio Routes & UX", () => {
     });
   });
 
-  it("renders Evaluate form submission and remaining workspace routes cleanly", async () => {
+  it("supports Playground, Settings key connect/masking, Compare Models, and all workspace routes", async () => {
     mockFetchHandlers();
+
+    // 1. Evaluate form submission
     renderRoute("/app/evaluate");
     const runBtn = await screen.findByRole("button", { name: /Run Quality Check/i });
     fireEvent.click(runBtn);
@@ -329,11 +450,44 @@ describe("AI Eval Studio Routes & UX", () => {
     });
     expect(screen.getByText("PASS")).toBeInTheDocument();
 
-    for (const route of ["/app/safety", "/app/compare", "/app/datasets", "/app/experiments", "/app/reports", "/app/settings"]) {
+    // 2. Model Playground generation
+    cleanup();
+    renderRoute("/app/playground");
+    const sendBtn = await screen.findByRole("button", { name: /Send Prompt/i });
+    fireEvent.click(sendBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/HTTP 201 Created means a resource was created\./i)).toBeInTheDocument();
+    });
+
+    // 3. Compare Models benchmark
+    cleanup();
+    renderRoute("/app/compare");
+    const cmpBtn = await screen.findByRole("button", { name: /Run Side-by-Side Comparison/i });
+    fireEvent.click(cmpBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/No single universal winner declared\./i)).toBeInTheDocument();
+    });
+
+    // 4. Settings dynamic API key connect (masks key, clears input, never stores in localStorage)
+    cleanup();
+    renderRoute("/app/settings");
+    const keyInput = await screen.findByPlaceholderText("sk-or-v1-...");
+    const fakeKey = "sk-or-v1-ui-test-key-9999";
+    fireEvent.change(keyInput, { target: { value: fakeKey } });
+    const connectBtn = screen.getByRole("button", { name: /Connect Provider/i });
+    fireEvent.click(connectBtn);
+    await waitFor(() => {
+      expect((keyInput as HTMLInputElement).value).toBe("");
+    });
+    expect(window.localStorage.getItem("OPENROUTER_API_KEY")).toBeNull();
+    expect(JSON.stringify(window.localStorage)).not.toContain(fakeKey);
+
+    for (const route of ["/app/safety", "/app/datasets", "/app/experiments", "/app/reports"]) {
+      cleanup();
       renderRoute(route);
     }
     await waitFor(() => {
-      expect(screen.getByText(/Provider Settings & Connection Check/i)).toBeInTheDocument();
+      expect(screen.getByText(/Reports & Export Center/i)).toBeInTheDocument();
     });
   });
 });

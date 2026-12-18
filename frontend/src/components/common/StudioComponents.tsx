@@ -16,21 +16,27 @@ export function PageHeader({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-slate-200/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        {eyebrow && (
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-blue-600">
-            {eyebrow}
+    <div className="space-y-4 border-b border-zinc-200/80 pb-5">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0 flex-1">
+          {eyebrow && (
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-widest text-teal-700">
+              {eyebrow}
+            </p>
+          )}
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+            {title}
+          </h1>
+          <p className="mt-1 max-w-2xl text-sm text-zinc-500 leading-relaxed">
+            {description}
           </p>
+        </div>
+        {actions && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1">
+            {actions}
+          </div>
         )}
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          {title}
-        </h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500 leading-relaxed">
-          {description}
-        </p>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
   );
 }
@@ -49,24 +55,24 @@ export function StatCard({
   tone?: "default" | "success" | "warning" | "danger" | "brand";
 }) {
   const accent = {
-    default: "text-slate-400",
+    default: "text-zinc-400",
     success: "text-emerald-600",
     warning: "text-amber-600",
     danger: "text-rose-600",
-    brand: "text-blue-600",
+    brand: "text-teal-700",
   }[tone];
 
   return (
-    <Card className="hover:border-slate-300/90 transition-colors">
+    <Card className="hover:border-zinc-300 transition-colors">
       <CardContent className="p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-slate-500">{label}</span>
+          <span className="text-xs font-medium text-zinc-500 truncate">{label}</span>
           {icon && <span className={cn("shrink-0", accent)}>{icon}</span>}
         </div>
-        <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+        <div className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums">
           {value}
         </div>
-        {hint && <p className="mt-1.5 text-xs text-slate-500 leading-snug">{hint}</p>}
+        {hint && <p className="mt-1.5 text-xs text-zinc-500 leading-snug">{hint}</p>}
       </CardContent>
     </Card>
   );
@@ -85,16 +91,16 @@ export function ResultOriginBadge({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Badge variant={isMock ? "info" : "success"}>
+      <Badge variant={isMock ? "neutral" : "success"}>
         <span
           className={cn(
             "h-1.5 w-1.5 rounded-full",
-            isMock ? "bg-blue-600" : "bg-emerald-600"
+            isMock ? "bg-zinc-500" : "bg-emerald-600"
           )}
         />
         {isMock ? "Mock Simulation" : "Real Model Result"}
       </Badge>
-      <Badge variant="neutral" className="font-mono text-[11px]">
+      <Badge variant="neutral" className="font-mono text-[11px] max-w-full truncate">
         {provider} · {model}
       </Badge>
       {runId && (
@@ -118,15 +124,15 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/80 px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
       {icon && (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-zinc-100 text-zinc-600">
           {icon}
         </div>
       )}
-      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <p className="mt-1 max-w-md text-sm text-slate-500">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
+      <h3 className="text-sm font-semibold text-zinc-950">{title}</h3>
+      <p className="mt-1 max-w-md text-sm text-zinc-500">{description}</p>
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -171,7 +177,7 @@ export function TabsBar<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1"
+      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200/90 bg-zinc-100/80 p-1 w-fit max-w-full"
     >
       {items.map((item) => {
         const isActive = item.id === active;
@@ -183,10 +189,10 @@ export function TabsBar<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(item.id)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all duration-150",
+              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-all duration-150 ease-out",
               isActive
-                ? "bg-white text-slate-900 shadow-card"
-                : "text-slate-600 hover:text-slate-900"
+                ? "bg-white text-zinc-950 shadow-card"
+                : "text-zinc-600 hover:text-zinc-950"
             )}
           >
             <span>{item.label}</span>
@@ -194,7 +200,7 @@ export function TabsBar<T extends string>({
               <span
                 className={cn(
                   "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                  isActive ? "bg-blue-50 text-blue-700" : "bg-slate-200 text-slate-600"
+                  isActive ? "bg-zinc-900 text-white" : "bg-zinc-200 text-zinc-700"
                 )}
               >
                 {item.badge}

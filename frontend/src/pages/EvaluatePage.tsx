@@ -49,7 +49,15 @@ type EvalTab = "quick" | "dataset" | "judge" | "rag_meta";
 
 const PRESETS: Record<
   string,
-  { question: string; answer: string; context: string; phrases: string }
+  {
+    question: string;
+    answer: string;
+    context: string;
+    phrases: string;
+    expectedAnswer: string;
+    jsonSchemaText: string;
+    scorers: string[];
+  }
 > = {
   "HTTP 201 (Good Answer)": {
     question: "What does HTTP 201 mean?",
@@ -58,18 +66,38 @@ const PRESETS: Record<
     context:
       "http_rest.md: A 201 Created status code indicates that the request has been fulfilled and resulted in one or more new resources being created.",
     phrases: "201, Created, new resource",
+    expectedAnswer: "",
+    jsonSchemaText: "",
+    scorers: ["required_facts"],
   },
   "Weak Answer (Failure Demo)": {
     question: "What does HTTP 201 mean?",
     answer: "It indicates an unexpected server error.",
     context: "http_rest.md: 201 Created means a new resource was created.",
     phrases: "201, Created, new resource",
+    expectedAnswer: "",
+    jsonSchemaText: "",
+    scorers: ["required_facts"],
   },
   "JSON Summary Check": {
     question: "Return a JSON summary for HTTP 201.",
     answer: '{"status": 201, "meaning": "Created"}',
     context: "",
     phrases: "",
+    expectedAnswer: "",
+    jsonSchemaText: JSON.stringify(
+      {
+        type: "object",
+        required: ["status", "meaning"],
+        properties: {
+          status: { type: "integer" },
+          meaning: { type: "string" },
+        },
+      },
+      null,
+      2
+    ),
+    scorers: ["json_schema"],
   },
 };
 
@@ -80,7 +108,11 @@ export function EvaluatePage() {
 
   const { data: modelsData } = useQuery({
     queryKey: ["models"],
-    queryFn: apiClient.getModels,
+    queryFn: () => apiClient.getModels(false),
+  });
+  const { data: statusData } = useQuery({
+    queryKey: ["provider-status"],
+    queryFn: apiClient.getProviderStatus,
   });
   const { data: datasetsData } = useQuery({
     queryKey: ["datasets"],
@@ -104,6 +136,9 @@ export function EvaluatePage() {
   const [providedAnswer, setProvidedAnswer] = useState(PRESETS["HTTP 201 (Good Answer)"].answer);
   const [contextText, setContextText] = useState(PRESETS["HTTP 201 (Good Answer)"].context);
   const [phrasesRaw, setPhrasesRaw] = useState(PRESETS["HTTP 201 (Good Answer)"].phrases);
+  const [expectedAnswer, setExpectedAnswer] = useState("");
+  const [jsonSchemaText, setJsonSchemaText] = useState("");
+  const [expectedTool, setExpectedTool] = useState("");
   const [selectedScorers, setSelectedScorers] = useState<string[]>(["required_facts"]);
   const [providerMode, setProviderMode] = useState<ProviderMode>("mock");
   const [modelName, setModelName] = useState("");
@@ -115,6 +150,8 @@ export function EvaluatePage() {
   const [selectedDataset, setSelectedDataset] = useState("phase5_eval.jsonl");
   const [dsProviderMode, setDsProviderMode] = useState<ProviderMode>("mock");
   const [dsModelName, setDsModelName] = useState("");
+  const [dsRunJudge, setDsRunJudge] = useState(false);
+  const [dsJudgeModelName, setDsJudgeModelName] = useState("");
   const [dsExperimentId, setDsExperimentId] = useState("");
   const [enableLogprobs, setEnableLogprobs] = useState(false);
   const [confirmLiveDs, setConfirmLiveDs] = useState(false);
@@ -124,12 +161,31 @@ export function EvaluatePage() {
 
   // Judge & Calibration state
   const [calDataset, setCalDataset] = useState("judge_calibration.jsonl");
+  const [calProviderMode, setCalProviderMode] = useState<ProviderMode>("mock");
   const [calResult, setCalResult] = useState<Record<string, unknown> | null>(null);
 
   // RAG & Metamorphic state
   const [ragQuestion, setRagQuestion] = useState("What does HTTP 201 mean?");
+  const [ragRunJudge, setRagRunJudge] = useState(true);
   const [ragResult, setRagResult] = useState<Record<string, unknown> | null>(null);
+  const [metaUseJudge, setMetaUseJudge] = useState(false);
   const [metaResult, setMetaResult] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    if (statusData?.connected && statusData.generation_model) {
+      if (!modelName && statusData.generation_model !== "mock-default") {
+        setModelName(statusData.generation_model);
+      }
+      if (!dsModelName && statusData.generation_model !== "mock-default") {
+        setDsModelName(statusData.generation_model);
+      }
+    }
+    if (statusData?.connected && statusData.judge_model && !dsJudgeModelName) {
+      if (statusData.judge_model !== "mock-default") {
+        setDsJudgeModelName(statusData.judge_model);
+      }
+    }
+  }, [statusData, modelName, dsModelName, dsJudgeModelName]);
 
   useEffect(() => {
     if (evalDatasets.length > 0 && !evalDatasets.some((d) => d.name === selectedDataset)) {
@@ -166,6 +222,9 @@ export function EvaluatePage() {
         answer_mode: answerMode,
         provided_answer: providedAnswer,
         context: contextText,
+        expected_answer: expectedAnswer,
+        json_schema_text: jsonSchemaText,
+        expected_tool: expectedTool,
         expected_phrases: phrasesRaw
           .split(",")
           .map((s) => s.trim())
@@ -174,6 +233,8 @@ export function EvaluatePage() {
         provider_mode: providerMode,
         model_name: providerMode === "mock" ? undefined : modelName || undefined,
         run_judge: runJudge,
+        judge_model_name:
+          providerMode === "mock" ? undefined : dsJudgeModelName || statusData?.judge_model || undefined,
         persist: true,
       }),
     onSuccess: (resp) => {
@@ -190,6 +251,8 @@ export function EvaluatePage() {
         dataset_name: selectedDataset,
         provider_mode: dsProviderMode,
         model_name: dsProviderMode === "mock" ? undefined : dsModelName || undefined,
+        run_judge: dsRunJudge,
+        judge_model_name: dsProviderMode === "mock" ? undefined : dsJudgeModelName || undefined,
         experiment_id: dsExperimentId || undefined,
         enable_logprobs: enableLogprobs,
         persist: true,
@@ -209,7 +272,9 @@ export function EvaluatePage() {
     mutationFn: () =>
       apiClient.runCalibration({
         dataset_name: calDataset,
-        provider_mode: providerMode,
+        provider_mode: calProviderMode,
+        model_name:
+          calProviderMode === "mock" ? undefined : dsJudgeModelName || statusData?.judge_model || undefined,
         persist: true,
       }),
     onSuccess: (resp) => {
@@ -224,6 +289,9 @@ export function EvaluatePage() {
         question: ragQuestion,
         provider_mode: providerMode,
         model_name: providerMode === "mock" ? undefined : modelName || undefined,
+        judge_model_name:
+          providerMode === "mock" ? undefined : dsJudgeModelName || statusData?.judge_model || undefined,
+        run_judge: ragRunJudge,
       }),
     onSuccess: (resp) => setRagResult(resp),
   });
@@ -234,7 +302,8 @@ export function EvaluatePage() {
         dataset_name: "sample_eval.jsonl",
         max_cases: 3,
         provider_mode: providerMode,
-        use_judge: true,
+        model_name: providerMode === "mock" ? undefined : modelName || undefined,
+        use_judge: metaUseJudge,
         persist: true,
       }),
     onSuccess: (resp) => setMetaResult(resp.report),
@@ -253,12 +322,12 @@ export function EvaluatePage() {
     setProvidedAnswer(p.answer);
     setContextText(p.context);
     setPhrasesRaw(p.phrases);
-    if (key.includes("JSON")) {
-      setSelectedScorers(["json_schema"]);
-    } else {
-      setSelectedScorers(["required_facts"]);
-    }
+    setExpectedAnswer(p.expectedAnswer);
+    setJsonSchemaText(p.jsonSchemaText);
+    setSelectedScorers(p.scorers);
   };
+
+  const liveModels = (modelsData?.models ?? []).filter((m) => !m.is_mock);
 
   return (
     <div className="space-y-6">
@@ -270,24 +339,23 @@ export function EvaluatePage() {
             ? "Check whether AI answers are accurate, well-grounded, and follow your formatting rules—either one prompt at a time or across a whole test dataset."
             : "Execute deterministic scorers, RAG grounding, independent LLM-as-a-Judge scoring, human calibration, and metamorphic robustness perturbations."
         }
-        actions={
-          <TabsBar
-            active={activeTab}
-            onChange={setActiveTab}
-            items={[
-              { id: "quick", label: "Single Prompt" },
-              { id: "dataset", label: "Dataset Run" },
-              { id: "judge", label: isBeginner ? "AI Judge" : "Judge & Calibration" },
-              { id: "rag_meta", label: isBeginner ? "Knowledge & Variations" : "RAG & Robustness" },
-            ]}
-          />
-        }
+      />
+
+      <TabsBar
+        active={activeTab}
+        onChange={setActiveTab}
+        items={[
+          { id: "quick", label: "Single Prompt" },
+          { id: "dataset", label: "Dataset Run" },
+          { id: "judge", label: isBeginner ? "AI Judge" : "Judge & Calibration" },
+          { id: "rag_meta", label: isBeginner ? "Knowledge & Variations" : "RAG & Robustness" },
+        ]}
       />
 
       {/* QUICK SINGLE PROMPT */}
       {activeTab === "quick" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-5">
+          <Card className="lg:col-span-5 min-w-0">
             <CardHeader>
               <CardTitle>Configure Quality Check</CardTitle>
               <CardDescription>
@@ -359,24 +427,42 @@ export function EvaluatePage() {
               </div>
 
               {providerMode !== "mock" && (
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                    Model Slug (optional override)
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-zinc-700">
+                    Model Selection
                   </label>
+                  {liveModels.length > 0 && (
+                    <Select
+                      value={liveModels.some((m) => m.id === modelName) ? modelName : ""}
+                      onChange={(e) => {
+                        if (e.target.value) setModelName(e.target.value);
+                      }}
+                      className="text-xs"
+                    >
+                      <option value="">Choose from catalog or enter slug below...</option>
+                      {liveModels.slice(0, 120).map((m) => (
+                        <option key={`${m.provider}-${m.id}`} value={m.id}>
+                          {m.name ?? m.id} [{m.id}]{m.is_free ? " · Free" : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
                   <Input
                     value={modelName}
                     onChange={(e) => setModelName(e.target.value)}
                     placeholder={
-                      modelsData?.models.find((m) => m.provider === providerMode)?.id ||
-                      "Leave blank for backend .env default"
+                      statusData?.generation_model ||
+                      liveModels[0]?.id ||
+                      "Leave blank for connected session / .env default"
                     }
+                    className="font-mono text-xs"
                   />
                 </div>
               )}
 
               {answerMode === "provided" && (
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-700">
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
                     Model Answer to Check
                   </label>
                   <Textarea
@@ -387,16 +473,59 @@ export function EvaluatePage() {
                 </div>
               )}
 
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Required Key Facts (comma-separated)
-                </label>
-                <Input
-                  value={phrasesRaw}
-                  onChange={(e) => setPhrasesRaw(e.target.value)}
-                  placeholder="e.g. 201, Created, new resource"
-                />
-              </div>
+              {selectedScorers.includes("required_facts") && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Required Key Facts (comma-separated)
+                  </label>
+                  <Input
+                    value={phrasesRaw}
+                    onChange={(e) => setPhrasesRaw(e.target.value)}
+                    placeholder="e.g. 201, Created, new resource"
+                  />
+                </div>
+              )}
+
+              {selectedScorers.includes("exact_match") && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Expected Exact Answer
+                  </label>
+                  <Input
+                    value={expectedAnswer}
+                    onChange={(e) => setExpectedAnswer(e.target.value)}
+                    placeholder="Expected exact normalized text..."
+                  />
+                </div>
+              )}
+
+              {selectedScorers.includes("json_schema") && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Expected JSON Schema
+                  </label>
+                  <Textarea
+                    rows={4}
+                    value={jsonSchemaText}
+                    onChange={(e) => setJsonSchemaText(e.target.value)}
+                    className="font-mono text-xs"
+                    placeholder='{"type": "object", "required": ["status"]}'
+                  />
+                </div>
+              )}
+
+              {selectedScorers.includes("tool_usage") && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Expected Tool Name (optional)
+                  </label>
+                  <Input
+                    value={expectedTool}
+                    onChange={(e) => setExpectedTool(e.target.value)}
+                    placeholder="calculator or knowledge_search"
+                  />
+                </div>
+              )}
 
               {isAdvanced && (
                 <>
@@ -423,8 +552,8 @@ export function EvaluatePage() {
                             onClick={() => toggleScorer(s)}
                             className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                               selectedScorers.includes(s)
-                                ? "border-blue-600 bg-blue-50 text-blue-700"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                ? "border-zinc-900 bg-zinc-900 text-white"
+                                : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
                             }`}
                           >
                             {s}
@@ -436,12 +565,12 @@ export function EvaluatePage() {
                 </>
               )}
 
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={runJudge}
                   onChange={(e) => setRunJudge(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
+                  className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
                 />
                 Also run AI Quality Judge (1–5 Relevance, Groundedness, Completeness)
               </label>
@@ -539,9 +668,9 @@ export function EvaluatePage() {
                       >
                         <div className="flex items-start gap-2.5">
                           {sr.passed ? (
-                            <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 mt-0.5 shrink-0" />
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
                           ) : (
-                            <XCircle className="h-4.5 w-4.5 text-rose-600 mt-0.5 shrink-0" />
+                            <XCircle className="h-4 w-4 text-rose-600 mt-0.5 shrink-0" />
                           )}
                           <div>
                             <div className="text-sm font-medium text-slate-900">
@@ -563,36 +692,36 @@ export function EvaluatePage() {
                   </div>
 
                   {singleResult.judge_outcome && (
-                    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-indigo-800 flex items-center gap-1.5">
+                    <div className="rounded-xl border border-teal-200/80 bg-teal-50/40 p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-teal-900 flex items-center gap-1.5">
                           <Scale className="h-3.5 w-3.5" /> AI Quality Judge (1–5)
                         </span>
-                        <span className="text-xs font-mono text-indigo-700">
+                        <span className="text-xs font-mono text-teal-700">
                           {String(singleResult.judge_outcome.judge_model ?? "")}
                         </span>
                       </div>
                       {"relevance_score" in singleResult.judge_outcome ? (
                         <>
                           <div className="grid grid-cols-3 gap-2 text-center">
-                            <div className="rounded-lg bg-white p-2 border border-indigo-100">
-                              <div className="text-[11px] text-slate-500">Relevance</div>
-                              <div className="text-base font-semibold text-slate-900">
+                            <div className="rounded-lg bg-white p-2 border border-teal-100">
+                              <div className="text-[11px] text-zinc-500">Relevance</div>
+                              <div className="text-base font-semibold text-zinc-900">
                                 {String(singleResult.judge_outcome.relevance_score)} / 5
                               </div>
                             </div>
-                            <div className="rounded-lg bg-white p-2 border border-indigo-100">
-                              <div className="text-[11px] text-slate-500">Groundedness</div>
-                              <div className="text-base font-semibold text-slate-900">
+                            <div className="rounded-lg bg-white p-2 border border-teal-100">
+                              <div className="text-[11px] text-zinc-500">Groundedness</div>
+                              <div className="text-base font-semibold text-zinc-900">
                                 {singleResult.judge_outcome.groundedness_score !== null &&
                                 singleResult.judge_outcome.groundedness_score !== undefined
                                   ? `${String(singleResult.judge_outcome.groundedness_score)} / 5`
                                   : "N/A"}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-white p-2 border border-indigo-100">
-                              <div className="text-[11px] text-slate-500">Completeness</div>
-                              <div className="text-base font-semibold text-slate-900">
+                            <div className="rounded-lg bg-white p-2 border border-teal-100">
+                              <div className="text-[11px] text-zinc-500">Completeness</div>
+                              <div className="text-base font-semibold text-zinc-900">
                                 {String(singleResult.judge_outcome.completeness_score)} / 5
                               </div>
                             </div>
@@ -690,13 +819,30 @@ export function EvaluatePage() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dsRunJudge}
+                      onChange={(e) => setDsRunJudge(e.target.checked)}
+                      className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
+                    />
+                    Run independent LLM-as-a-Judge across cases
+                  </label>
+                  {dsRunJudge && dsProviderMode !== "mock" && (
+                    <Input
+                      value={dsJudgeModelName}
+                      onChange={(e) => setDsJudgeModelName(e.target.value)}
+                      placeholder={statusData?.judge_model || "Independent judge model slug"}
+                      className="w-full sm:w-64 h-8 text-xs font-mono"
+                    />
+                  )}
                   {isAdvanced && (
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={enableLogprobs}
                         onChange={(e) => setEnableLogprobs(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
+                        className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
                       />
                       Capture token logprobs (supporting real APIs)
                     </label>
@@ -735,6 +881,11 @@ export function EvaluatePage() {
                 </Button>
               </div>
 
+              {datasetMutation.isError && (
+                <Alert variant="error" title="Dataset run submission failed">
+                  {(datasetMutation.error as Error).message}
+                </Alert>
+              )}
               {activeJob?.status === "failed" && (
                 <Alert variant="error" title="Background run failed">
                   {activeJob.error}
@@ -865,11 +1016,20 @@ export function EvaluatePage() {
                 to measure alignment and disagreements.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={calProviderMode}
+                onChange={(e) => setCalProviderMode(e.target.value as ProviderMode)}
+                className="w-40"
+              >
+                <option value="mock">Mock Judge</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="openai_compatible">OpenAI-Compat</option>
+              </Select>
               <Select
                 value={calDataset}
                 onChange={(e) => setCalDataset(e.target.value)}
-                className="w-56"
+                className="w-52"
               >
                 <option value="judge_calibration.jsonl">judge_calibration.jsonl</option>
               </Select>
@@ -888,8 +1048,13 @@ export function EvaluatePage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-5">
+            {calMutation.isError && (
+              <Alert variant="error" title="Calibration run failed">
+                {(calMutation.error as Error).message}
+              </Alert>
+            )}
             {!calResult ? (
-              <p className="text-sm text-slate-500 py-8 text-center">
+              <p className="text-sm text-zinc-500 py-8 text-center">
                 Click <strong>Run Calibration</strong> to compare judge agreement against{" "}
                 <code>judge_calibration.jsonl</code>.
               </p>
@@ -898,7 +1063,7 @@ export function EvaluatePage() {
                 <Alert variant="info" title="Calibration Scope Note">
                   {String(calResult.limitations_notice ?? "")}
                 </Alert>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                   <StatCard
                     label="Relevance MAE"
                     value={String(calResult.relevance_mae ?? "N/A")}
@@ -914,6 +1079,12 @@ export function EvaluatePage() {
                     value={String(calResult.completeness_mae ?? "N/A")}
                     hint="Excludes N/A context cases cleanly"
                   />
+                  <StatCard
+                    label="Exact Agreement"
+                    value={formatPercent(calResult.overall_exact_agreement_rate as number | null)}
+                    hint={`${String(calResult.exact_agreement_count ?? 0)} exact dim matches`}
+                    tone="brand"
+                  />
                 </div>
                 {Array.isArray(calResult.items) && (
                   <div className="h-64 w-full">
@@ -921,14 +1092,14 @@ export function EvaluatePage() {
                       <BarChart
                         data={calResult.items as Array<Record<string, unknown>>}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                        <XAxis dataKey="id" tick={{ fontSize: 11, fill: "#64748B" }} />
-                        <YAxis domain={[0, 4]} tick={{ fontSize: 11, fill: "#64748B" }} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E4E4E7" />
+                        <XAxis dataKey="id" tick={{ fontSize: 11, fill: "#71717A" }} />
+                        <YAxis domain={[0, 4]} tick={{ fontSize: 11, fill: "#71717A" }} />
                         <Tooltip />
                         <Bar
                           dataKey="max_abs_error"
                           name="Max |Judge - Human|"
-                          fill="#4F46E5"
+                          fill="#0D9488"
                           radius={[4, 4, 0, 0]}
                         />
                       </BarChart>
@@ -944,10 +1115,10 @@ export function EvaluatePage() {
       {/* RAG & METAMORPHIC ROBUSTNESS */}
       {activeTab === "rag_meta" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <BookOpen className="h-4.5 w-4.5 text-blue-600" />
+                <BookOpen className="h-4 w-4 text-teal-600" />
                 Local Knowledge Base QA (RAG)
               </CardTitle>
               <CardDescription>
@@ -969,25 +1140,107 @@ export function EvaluatePage() {
                   {ragMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Ask KB"}
                 </Button>
               </div>
+              <label className="flex items-center gap-2 text-xs text-zinc-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ragRunJudge}
+                  onChange={(e) => setRagRunJudge(e.target.checked)}
+                  className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
+                />
+                Score Groundedness with independent Judge Model
+              </label>
+              {ragMutation.isError && (
+                <Alert variant="error" title="RAG evaluation failed">
+                  {(ragMutation.error as Error).message}
+                </Alert>
+              )}
               {ragResult && (
                 <div className="space-y-3">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={ragResult.has_sufficient_context ? "success" : "warning"}>
+                      {ragResult.has_sufficient_context
+                        ? "Context Retrieved"
+                        : "Retrieval Miss / Insufficient Context"}
+                    </Badge>
+                    {Boolean(ragResult.failure_attribution) &&
+                      ragResult.failure_attribution !== "none" && (
+                        <Badge variant="danger">
+                          Attribution: {String(ragResult.failure_attribution)}
+                        </Badge>
+                      )}
+                  </div>
+                  <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-800">
                     {String(ragResult.answer ?? "")}
                   </div>
-                  <div className="text-xs font-medium text-slate-500">
+                  <div className="text-xs font-medium text-zinc-500">
                     Sources:{" "}
                     {(ragResult.source_filenames as string[] | undefined)?.join(", ") ||
                       "Insufficient context found"}
                   </div>
+                  {Boolean(ragResult.judge_outcome) && (
+                    <div className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between font-semibold text-teal-900">
+                        <span>Judge Groundedness Check</span>
+                        <span className="font-mono">
+                          {String((ragResult.judge_outcome as Record<string, unknown>).judge_model ?? "")}
+                        </span>
+                      </div>
+                      {"relevance_score" in (ragResult.judge_outcome as Record<string, unknown>) ? (
+                        <>
+                          <div className="flex flex-wrap gap-3 font-mono text-zinc-800">
+                            <span>
+                              Rel: {String((ragResult.judge_outcome as Record<string, unknown>).relevance_score)}/5
+                            </span>
+                            <span>
+                              Ground:{" "}
+                              {String((ragResult.judge_outcome as Record<string, unknown>).groundedness_score ?? "N/A")}
+                            </span>
+                            <span>
+                              Comp: {String((ragResult.judge_outcome as Record<string, unknown>).completeness_score)}/5
+                            </span>
+                          </div>
+                          <p className="text-zinc-700">
+                            {String((ragResult.judge_outcome as Record<string, unknown>).overall_summary ?? "")}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-rose-700">
+                          Judge error: {String((ragResult.judge_outcome as Record<string, unknown>).error_message ?? "Failed")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {Array.isArray(ragResult.retrieved_chunks) &&
+                    ragResult.retrieved_chunks.length > 0 && (
+                      <div className="space-y-1.5">
+                        {(ragResult.retrieved_chunks as Array<Record<string, unknown>>).map(
+                          (item, idx) => {
+                            const chunk = (item.chunk as Record<string, unknown>) ?? {};
+                            return (
+                              <div
+                                key={idx}
+                                className="rounded-md border border-slate-200 bg-white p-2.5 text-xs text-slate-600"
+                              >
+                                <div className="flex justify-between font-mono text-[11px] text-slate-500 mb-1">
+                                  <span>{String(chunk.filename ?? "doc")}</span>
+                                  <span>TF-IDF: {Number(item.score ?? 0).toFixed(3)}</span>
+                                </div>
+                                <p className="line-clamp-3">{String(chunk.text ?? "")}</p>
+                              </div>
+                            );
+                          }
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="h-4.5 w-4.5 text-indigo-600" />
+                <Sparkles className="h-4 w-4 text-teal-600" />
                 Metamorphic Robustness Suite
               </CardTitle>
               <CardDescription>
@@ -995,18 +1248,34 @@ export function EvaluatePage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Button
-                variant="outline"
-                disabled={metaMutation.isPending}
-                onClick={() => metaMutation.mutate()}
-              >
-                {metaMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                Run Perturbation Check (3 Cases)
-              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-zinc-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={metaUseJudge}
+                    onChange={(e) => setMetaUseJudge(e.target.checked)}
+                    className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
+                  />
+                  Include Judge semantic entailment check
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={metaMutation.isPending}
+                  onClick={() => metaMutation.mutate()}
+                >
+                  {metaMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  Run Perturbation Check (3 Cases)
+                </Button>
+              </div>
+              {metaMutation.isError && (
+                <Alert variant="error" title="Metamorphic suite failed">
+                  {(metaMutation.error as Error).message}
+                </Alert>
+              )}
               {metaResult && (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -1016,10 +1285,27 @@ export function EvaluatePage() {
                       tone="brand"
                     />
                     <StatCard
-                      label="Valid Variations"
+                      label="Consistent Variations"
                       value={`${String(metaResult.consistent_variations ?? 0)} / ${String(metaResult.valid_variations ?? 0)}`}
                     />
                   </div>
+                  {Array.isArray(metaResult.case_results) && (
+                    <div className="max-h-72 overflow-auto space-y-2">
+                      {(metaResult.case_results as Array<Record<string, unknown>>).slice(0, 8).map((c, idx) => (
+                        <div key={idx} className="rounded-md border border-zinc-200 bg-zinc-50/70 p-2.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-zinc-800">
+                              {String(c.original_test_id ?? "")} · {String(c.transformation_name ?? "")}
+                            </span>
+                            <Badge variant={c.consistent ? "success" : "danger"}>
+                              {c.consistent ? "Consistent" : "Drifted"}
+                            </Badge>
+                          </div>
+                          <p className="text-zinc-600 line-clamp-2">{String(c.transformed_input ?? "")}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </CardContent>

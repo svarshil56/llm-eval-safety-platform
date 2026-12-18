@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Database, FileSpreadsheet, Upload, XCircle } from "lucide-react";
+import { CheckCircle2, Database, FileSpreadsheet, Trash2, Upload, XCircle } from "lucide-react";
 import { apiClient } from "@/services/apiClient";
 import { useUserMode } from "@/hooks/useUserMode";
 import { formatBytes } from "@/lib/utils";
@@ -48,6 +48,14 @@ export function DatasetsPage() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (name: string) => apiClient.deleteDataset(name),
+    onSuccess: () => {
+      setSelectedName("phase5_eval.jsonl");
+      queryClient.invalidateQueries({ queryKey: ["datasets"] });
+    },
+  });
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -61,12 +69,11 @@ export function DatasetsPage() {
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Upload & List */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 min-w-0 space-y-5">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Upload className="h-4 w-4 text-blue-600" />
+                <Upload className="h-4 w-4 text-zinc-800 shrink-0" />
                 Upload JSONL / CSV Dataset
               </CardTitle>
               <CardDescription>
@@ -74,21 +81,30 @@ export function DatasetsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700">
+                  Dataset Kind
+                </label>
                 <Select
                   value={uploadKind}
                   onChange={(e) => setUploadKind(e.target.value as "eval" | "safety")}
                 >
-                  <option value="eval">Evaluation Dataset</option>
-                  <option value="safety">Safety Adversarial (JSONL)</option>
+                  <option value="eval">Evaluation Dataset (.jsonl / .csv)</option>
+                  <option value="safety">Safety Adversarial (.jsonl)</option>
                 </Select>
+              </div>
+
+              <label className="block w-full cursor-pointer rounded-lg border border-dashed border-zinc-300 bg-zinc-50/70 px-3 py-3 text-center hover:border-zinc-400 transition-colors">
                 <input
                   type="file"
                   accept=".jsonl,.csv"
                   onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                  className="text-xs text-slate-600 file:mr-2 file:rounded-md file:border file:border-slate-200 file:bg-slate-50 file:px-2.5 file:py-1 file:text-xs file:font-medium hover:file:bg-slate-100"
+                  className="sr-only"
                 />
-              </div>
+                <span className="text-xs font-medium text-zinc-700">
+                  {uploadFile ? uploadFile.name : "Click to select a .jsonl or .csv file"}
+                </span>
+              </label>
 
               {uploadMutation.isError && (
                 <Alert variant="error" title="Upload rejected">
@@ -105,6 +121,7 @@ export function DatasetsPage() {
               <Button
                 variant="primary"
                 size="sm"
+                className="w-full"
                 disabled={!uploadFile || uploadMutation.isPending}
                 onClick={() => uploadMutation.mutate()}
               >
@@ -116,7 +133,7 @@ export function DatasetsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
-                <Database className="h-4 w-4 text-slate-600" />
+                <Database className="h-4 w-4 text-zinc-600 shrink-0" />
                 Available Datasets
               </CardTitle>
             </CardHeader>
@@ -134,19 +151,19 @@ export function DatasetsPage() {
                     onClick={() => setSelectedName(ds.name)}
                     className={`w-full rounded-lg border p-3 text-left transition-all ${
                       selectedName === ds.name
-                        ? "border-blue-600 bg-blue-50/50"
-                        : "border-slate-200 hover:bg-slate-50"
+                        ? "border-zinc-900 bg-zinc-50"
+                        : "border-zinc-200 hover:bg-zinc-50/70"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-slate-900 truncate">
+                      <span className="font-mono text-xs font-semibold text-zinc-900 truncate">
                         {ds.name}
                       </span>
                       <Badge variant={ds.valid ? "success" : "danger"}>
                         {ds.valid ? ds.kind : "invalid"}
                       </Badge>
                     </div>
-                    <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-500">
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
                       <span>{ds.record_count ?? "?"} rows</span>
                       <span>{ds.format.toUpperCase()}</span>
                       <span>{formatBytes(ds.size_bytes)}</span>
@@ -158,38 +175,46 @@ export function DatasetsPage() {
           </Card>
         </div>
 
-        {/* Preview Panel */}
-        <Card className="lg:col-span-7">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileSpreadsheet className="h-4.5 w-4.5 text-blue-600" />
-              Dataset Inspector · {selectedName}
+        <Card className="lg:col-span-7 min-w-0">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 min-w-0">
+              <FileSpreadsheet className="h-4 w-4 text-zinc-800 shrink-0" />
+              <span className="truncate">Dataset Inspector · {selectedName}</span>
             </CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteMutation.mutate(selectedName)}
+              title="Delete uploaded dataset (core datasets remain protected)"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-rose-600" /> Delete
+            </Button>
           </CardHeader>
           <CardContent className="space-y-4">
+            {deleteMutation.isError && (
+              <Alert variant="warning">{(deleteMutation.error as Error).message}</Alert>
+            )}
             {previewLoading ? (
               <Skeleton className="h-64 w-full" />
             ) : previewData ? (
               <>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <StatCard
                     label="Validation Status"
                     value={
                       previewData.summary.valid ? (
                         <span className="inline-flex items-center gap-1.5 text-emerald-700 text-base">
-                          <CheckCircle2 className="h-4 w-4" /> Valid Schema
+                          <CheckCircle2 className="h-4 w-4 shrink-0" /> Valid Schema
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-rose-700 text-base">
-                          <XCircle className="h-4 w-4" /> Invalid
+                          <XCircle className="h-4 w-4 shrink-0" /> Invalid
                         </span>
                       )
                     }
                   />
-                  <StatCard
-                    label="Record Count"
-                    value={previewData.summary.record_count ?? 0}
-                  />
+                  <StatCard label="Record Count" value={previewData.summary.record_count ?? 0} />
                   {isAdvanced && (
                     <StatCard
                       label="Version Hash"
@@ -202,6 +227,12 @@ export function DatasetsPage() {
                   )}
                 </div>
 
+                {previewData.summary.validation_error && (
+                  <Alert variant="error" title="Dataset Validation Failed">
+                    {previewData.summary.validation_error}
+                  </Alert>
+                )}
+
                 {Object.keys(previewData.summary.categories).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {Object.entries(previewData.summary.categories).map(([k, count]) => (
@@ -212,22 +243,22 @@ export function DatasetsPage() {
                   </div>
                 )}
 
-                <div className="max-h-[420px] overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                <div className="max-h-[420px] overflow-auto rounded-lg border border-zinc-200 divide-y divide-zinc-100">
                   {previewData.records.slice(0, 20).map((rec, idx) => (
                     <div key={idx} className="p-3 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-semibold text-slate-800">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-zinc-900">
                           {String(rec.id ?? rec.test_id ?? rec.sample_id ?? `row-${idx + 1}`)}
                         </span>
                         {Boolean(rec.category) && (
-                          <Badge variant="info">{String(rec.category)}</Badge>
+                          <Badge variant="neutral">{String(rec.category)}</Badge>
                         )}
                       </div>
-                      <p className="text-slate-700">
+                      <p className="text-zinc-700">
                         {String(rec.input ?? rec.user_input ?? rec.question ?? "")}
                       </p>
                       {isAdvanced && (
-                        <pre className="mt-1 rounded bg-slate-50 p-2 font-mono text-[11px] text-slate-600 overflow-x-auto">
+                        <pre className="mt-1 rounded bg-zinc-50 p-2 font-mono text-[11px] text-zinc-600 overflow-x-auto">
                           {JSON.stringify(rec, null, 2)}
                         </pre>
                       )}

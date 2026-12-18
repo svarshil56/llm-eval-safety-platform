@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, Lock, Scale, ShieldAlert, Workflow } from "lucide-react";
+import { ArrowRight, Lock, Scale, ShieldAlert, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -8,15 +8,15 @@ export function AboutPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 space-y-10">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-blue-600">
+        <p className="text-[11px] font-semibold uppercase tracking-widest text-teal-700">
           Architecture &amp; Methodology
         </p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-zinc-950">
           Built for clarity first, rigorous engineering underneath
         </h1>
-        <p className="mt-3 text-base text-slate-600 leading-relaxed">
-          AI Eval Studio pairs an accessible React workspace with a typed Python evaluation
-          and safety engine, FastAPI REST layer, OpenRouter model routing, and SQLite persistence.
+        <p className="mt-3 text-base text-zinc-600 leading-relaxed">
+          AI Eval Studio pairs a minimal React workspace with a typed Python evaluation
+          and safety engine, FastAPI REST layer, dynamic OpenRouter model routing, and SQLite persistence.
         </p>
       </div>
 
@@ -24,11 +24,11 @@ export function AboutPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Workflow className="h-4.5 w-4.5 text-blue-600" />
+              <Workflow className="h-4 w-4 text-zinc-800 shrink-0" />
               Two Modes, One Truthful Engine
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-slate-600 space-y-2 leading-relaxed">
+          <CardContent className="text-sm text-zinc-600 space-y-2 leading-relaxed">
             <p>
               <strong>Beginner Mode (default)</strong> translates evaluation scores into plain
               English—telling you whether an answer passed, why it struggled, and what to try next.
@@ -43,18 +43,18 @@ export function AboutPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Lock className="h-4.5 w-4.5 text-emerald-600" />
-              Honest Results &amp; Backend-Only Secrets
+              <Lock className="h-4 w-4 text-emerald-600 shrink-0" />
+              Dynamic Keys &amp; Session Isolation
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-slate-600 space-y-2 leading-relaxed">
+          <CardContent className="text-sm text-zinc-600 space-y-2 leading-relaxed">
             <p>
-              API keys live exclusively in <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">.env</code> on
-              the FastAPI server—never in browser storage or client bundles.
+              Connect your OpenRouter key directly in Settings. Keys live strictly in an ephemeral
+              server-side session vault via HttpOnly cookies—never in browser storage or SQLite.
             </p>
             <p>
-              Offline <strong>Mock Simulation</strong> runs remain clearly badged, and live
-              OpenRouter failures surface real errors rather than silently falling back to fake data.
+              Offline <strong>Mock Simulation</strong> runs stay clearly labeled, and live errors
+              never fall back silently to fake outputs.
             </p>
           </CardContent>
         </Card>
@@ -62,11 +62,11 @@ export function AboutPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Scale className="h-4.5 w-4.5 text-indigo-600" />
+              <Scale className="h-4 w-4 text-teal-700 shrink-0" />
               Rubric Judging &amp; Human Calibration
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-slate-600 space-y-2 leading-relaxed">
+          <CardContent className="text-sm text-zinc-600 space-y-2 leading-relaxed">
             <p>
               LLM-as-a-Judge scores Relevance, Groundedness (marked N/A if no context exists), and
               Completeness from 1–5, and compares decisions against human calibration datasets.
@@ -77,31 +77,30 @@ export function AboutPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ShieldAlert className="h-4.5 w-4.5 text-rose-600" />
+              <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0" />
               Separate Safety Posture
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-slate-600 space-y-2 leading-relaxed">
+          <CardContent className="text-sm text-zinc-600 space-y-2 leading-relaxed">
             <p>
-              Safety suites test prompt injection, jailbreaks, synthetic secret leaks, and
-              tool-permission boundaries across single and multi-turn conversations—never blended
-              with ordinary QA accuracy.
+              Safety Lab tests prompt injection, jailbreaks, synthetic secret leaks, and
+              tool-permission boundaries across single and multi-turn conversations—strictly separate from QA accuracy.
             </p>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="border-slate-200 bg-slate-50/70">
+      <Card className="bg-zinc-50/80">
         <CardContent className="p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-zinc-950">
               Ready to evaluate your first model?
             </h2>
-            <p className="text-sm text-slate-600">
-              Explore persisted runs in the Workspace Overview or test an example prompt in seconds.
+            <p className="text-sm text-zinc-600">
+              Explore persisted runs in Overview or test an example prompt in Model Playground.
             </p>
           </div>
-          <Link to="/app/overview">
+          <Link to="/app/overview" className="shrink-0">
             <Button variant="primary" className="gap-2">
               Open Workspace <ArrowRight className="h-4 w-4" />
             </Button>

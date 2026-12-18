@@ -6,7 +6,9 @@ import { PublicLayout } from "@/layouts/PublicLayout";
 import { WorkspaceLayout } from "@/layouts/WorkspaceLayout";
 import { LandingPage } from "@/pages/LandingPage";
 import { AboutPage } from "@/pages/AboutPage";
+import { DocsPage } from "@/pages/DocsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { PlaygroundPage } from "@/pages/PlaygroundPage";
 import { EvaluatePage } from "@/pages/EvaluatePage";
 import { SafetyPage } from "@/pages/SafetyPage";
 import { ComparePage } from "@/pages/ComparePage";
@@ -30,11 +32,13 @@ export function AppRoutes() {
       <Route element={<PublicLayout />}>
         <Route path="/" element={<LandingPage />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/docs" element={<DocsPage />} />
       </Route>
 
       <Route path="/app" element={<WorkspaceLayout />}>
         <Route index element={<Navigate to="/app/overview" replace />} />
         <Route path="overview" element={<OverviewPage />} />
+        <Route path="playground" element={<PlaygroundPage />} />
         <Route path="evaluate" element={<EvaluatePage />} />
         <Route path="safety" element={<SafetyPage />} />
         <Route path="compare" element={<ComparePage />} />
