@@ -53,6 +53,7 @@ from backend.app.services.report_service import (
 )
 from backend.app.services.safety_service import (
     get_safety_limitations_notice,
+    mutate_safety_prompt_service,
     preview_safety_dataset,
     run_safety_evaluation,
 )
@@ -99,6 +100,7 @@ __all__ = [
     "list_tracked_safety_runs",
     "load_overview_metrics",
     "mask_api_key",
+    "mutate_safety_prompt_service",
     "openrouter_catalog",
     "preview_safety_dataset",
     "read_report_content",

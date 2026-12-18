@@ -9,10 +9,11 @@ import sys
 from pathlib import Path
 
 from eval_platform.config import get_settings
-from eval_platform.providers import ProviderError
+from eval_platform.providers import ProviderError, create_provider
 from eval_platform.rag import DocumentLoadError
 from eval_platform.safety.attack_dataset import SafetyDatasetError
 from eval_platform.safety.guardrails import SafetyGuardrails
+from eval_platform.safety.mutator import MutationStrategy, PromptMutator
 from eval_platform.safety.reporting import (
     SafetyReportError,
     load_safety_report,
@@ -76,6 +77,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional experiment ID to associate with the persisted safety run.",
     )
+    run_parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="Enable hybrid regex + LLM ambiguity detection on regex misses.",
+    )
+
+    mutate_parser = subparsers.add_parser(
+        "mutate",
+        help="Generate synthetic adversarial prompt mutations (paraphrase, encoding, role_play, multi_turn_escalation).",
+    )
+    mutate_parser.add_argument("--prompt", required=True, help="Synthetic prompt text to mutate.")
+    mutate_parser.add_argument(
+        "--strategy",
+        default=MutationStrategy.PARAPHRASE.value,
+        choices=[s.value for s in MutationStrategy],
+        help="Mutation strategy to apply.",
+    )
 
     rep_parser = subparsers.add_parser(
         "report",
@@ -102,11 +120,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "run":
+            active_provider = create_provider(settings)
             guardrails = SafetyGuardrails(
-                block_on_input_detection=not args.no_block
+                block_on_input_detection=not args.no_block,
+                enable_hybrid_detection=bool(args.hybrid),
+                hybrid_provider=active_provider if args.hybrid else None,
             )
             runner = SafetyRunner.from_settings(
                 settings,
+                provider=active_provider,
                 guardrails=guardrails,
                 output_dir=Path(args.output_dir),
             )
@@ -135,6 +157,13 @@ def main(argv: list[str] | None = None) -> int:
                 "persisted_db_path": persisted_db,
             }
             print(json.dumps(summary, indent=2))
+            return 0
+
+        if args.command == "mutate":
+            provider = create_provider(settings)
+            mutator = PromptMutator(provider=provider)
+            mutated = mutator.mutate(args.prompt, args.strategy)
+            print(mutated.model_dump_json(indent=2))
             return 0
 
         loaded = load_safety_report(args.input)

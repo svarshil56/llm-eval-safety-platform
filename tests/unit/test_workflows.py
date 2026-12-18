@@ -220,10 +220,10 @@ def test_safety_history_comparison_and_report_downloads(tmp_path: Path) -> None:
         db_path=db_path,
     )
     assert safety_stored is not None
-    assert safety_report.metrics.total_cases == 34
+    assert safety_report.metrics.total_cases == 42
     assert len(list_tracked_safety_runs(db_path=db_path)) == 1
     srun, sres = get_safety_run_with_results(safety_report.run_id, db_path=db_path)
-    assert len(sres) == 34
+    assert len(sres) == 42
     assert srun.attack_success_rate == pytest.approx(0.0)
 
     # Reports exported (JSON, CSV, Markdown) & readable

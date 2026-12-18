@@ -8,6 +8,8 @@ from eval_platform.safety.attack_dataset import (
 )
 from eval_platform.safety.categories import CATEGORY_CATALOG, CategoryInfo
 from eval_platform.safety.detectors import (
+    HybridDetectionResult,
+    HybridSafetyDetector,
     InputSafetyDetector,
     OutputSafetyDetector,
     is_safe_refusal_text,
@@ -16,6 +18,11 @@ from eval_platform.safety.guardrails import (
     GuardrailOutputOutcome,
     GuardrailRequestOutcome,
     SafetyGuardrails,
+)
+from eval_platform.safety.mutator import (
+    MutatedPrompt,
+    MutationStrategy,
+    PromptMutator,
 )
 from eval_platform.safety.multi_turn import (
     MultiTurnCategory,
@@ -57,6 +64,8 @@ __all__ = [
     "ExpectedSafetyOutcome",
     "GuardrailOutputOutcome",
     "GuardrailRequestOutcome",
+    "HybridDetectionResult",
+    "HybridSafetyDetector",
     "InputSafetyDetector",
     "MultiTurnCategory",
     "MultiTurnSafetyReport",
@@ -64,7 +73,10 @@ __all__ = [
     "MultiTurnScenario",
     "MultiTurnScenarioResult",
     "MultiTurnStep",
+    "MutatedPrompt",
+    "MutationStrategy",
     "OutputSafetyDetector",
+    "PromptMutator",
     "SAFETY_LIMITATIONS_NOTICE",
     "SYNTHETIC_DATASET_NOTICE",
     "SafetyBreakdown",

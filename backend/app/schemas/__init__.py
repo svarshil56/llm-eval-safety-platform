@@ -34,6 +34,7 @@ from backend.app.schemas.api import (
     RepeatedEvalRequest,
     ReportExportRequest,
     SafeSettingsResponse,
+    SafetyMutateRequest,
     SafetyRunRequest,
 )
 
@@ -71,5 +72,6 @@ __all__ = [
     "RepeatedEvalRequest",
     "ReportExportRequest",
     "SafeSettingsResponse",
+    "SafetyMutateRequest",
     "SafetyRunRequest",
 ]

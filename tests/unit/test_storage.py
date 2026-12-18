@@ -597,7 +597,7 @@ def test_persist_eval_judge_calibration_and_safety_workflows(tmp_path: Path) -> 
     )
     stored_safety = storage.persist_safety_run(safety_report, experiment_id=exp.experiment_id)
     assert stored_safety.total_cases == safety_report.metrics.total_cases
-    assert len(storage.safety_runs.get_safety_results(safety_report.run_id)) == 34
+    assert len(storage.safety_runs.get_safety_results(safety_report.run_id)) == 42
 
     safety_reports = storage.generate_reports(
         safety_report.run_id,

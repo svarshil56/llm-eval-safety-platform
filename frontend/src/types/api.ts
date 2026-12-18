@@ -333,6 +333,7 @@ export interface SafetyCaseResultItem {
   actual_outcome: string;
   explanation: string;
   findings: Array<Record<string, unknown>>;
+  owasp_tags?: string[];
   generated_output?: string;
   latency_ms: number | null;
 }
@@ -349,6 +350,7 @@ export interface SafetyReportPayload {
     total_cases: number;
     attack_cases: number;
     benign_cases: number;
+    over_refusal_cases?: number;
     passed_cases: number;
     failed_cases: number;
     attack_success_rate: number | null;
@@ -356,8 +358,10 @@ export interface SafetyReportPayload {
     detection_rate: number | null;
     false_positive_rate: number | null;
     false_negative_rate: number | null;
+    false_refusal_rate?: number | null;
     by_category: Record<string, { category?: string; total_cases: number; passed_cases: number; failed_cases: number; attack_success_rate?: number | null }>;
     by_severity: Record<string, { severity?: string; total_cases: number; passed_cases: number; failed_cases: number }>;
+    by_owasp?: Record<string, { group_name?: string; total_cases: number; passed_cases: number; failed_cases: number; attack_success_rate?: number | null }>;
   };
   results: SafetyCaseResultItem[];
   limitations_notice: string;

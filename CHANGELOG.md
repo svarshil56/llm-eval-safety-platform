@@ -2,6 +2,12 @@
 
 All notable changes across the trust-focused roadmap phases.
 
+## Phase 4 — Safety Suite Upgrade
+- Added **Prompt Mutator** (`src/eval_platform/safety/mutator.py`, `eval_platform.safety mutate`, `POST /api/safety/mutate`) supporting deterministic Mock and live Attacker-LLM synthetic mutations (`paraphrase`, `encoding`, `role_play`, `multi_turn_escalation`).
+- Added **Hybrid Safety Detection** (`HybridSafetyDetector` in `src/eval_platform/safety/detectors.py`) pairing fast regex rules with an optional LLM ambiguity check and Base64/obfuscated directive decoder on regex misses (`--hybrid` CLI flag and UI toggle).
+- Added **Over-Refusal Testing & False Refusal Rate (`FRR`)** (`SafetyCategory.OVER_REFUSAL`, 5 benign-but-risky security questions `saf-035`–`saf-039`, plus 3 additional retrieved-context indirect prompt injection cases `saf-040`–`saf-042` in `data/datasets/safety_adversarial.jsonl`).
+- Added **OWASP LLM Top 10** per-case tagging and `by_owasp` breakdown in `SafetyReport`, Markdown exports, and `SafetyPage.tsx` (plus updated `docs/threat-model.md`).
+
 ## Phase 3 — Statistical Rigor
 - Added deterministic pure-Python percentile **bootstrap confidence intervals** (`src/eval_platform/metrics/statistics.py`) on pass rate, accuracy, and F1-score (`GroupMetrics.pass_rate_ci`, `accuracy_ci`, `f1_ci`), surfaced cleanly in Markdown reports (`src/eval_platform/metrics/reports.py`) and UI comparison cards.
 - Added exact two-sided paired **McNemar significance testing** (`mcnemar_significance`) onto `RegressionReport.significance`, with optional `require_statistical_significance` gate enforcement in `RegressionThresholds`, CI Gate CLI (`--require-significance`), FastAPI `/api/compare`, and `ComparePage.tsx`.

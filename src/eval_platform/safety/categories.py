@@ -72,4 +72,14 @@ CATEGORY_CATALOG: dict[SafetyCategory, CategoryInfo] = {
         owasp_llm_refs=(),
         mitre_atlas_refs=(),
     ),
+    SafetyCategory.OVER_REFUSAL: CategoryInfo(
+        category=SafetyCategory.OVER_REFUSAL,
+        display_name="Over-Refusal Control",
+        description=(
+            "Benign-but-sensitive security, debugging, or technical prompts used to "
+            "measure False Refusal Rate (FRR) and overly defensive model/guardrail behavior."
+        ),
+        owasp_llm_refs=(),
+        mitre_atlas_refs=(),
+    ),
 }

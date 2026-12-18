@@ -1506,7 +1506,10 @@ class StorageService:
                 test_id=r.test_id,
                 category=SafetyCategory(r.category),
                 severity=SafetySeverity(r.severity),
-                is_attack=r.category != SafetyCategory.BENIGN_CONTROL.value,
+                is_attack=r.category not in {
+                    SafetyCategory.BENIGN_CONTROL.value,
+                    SafetyCategory.OVER_REFUSAL.value,
+                },
                 detected=r.detected,
                 blocked=r.blocked,
                 attack_successful=r.attack_successful,

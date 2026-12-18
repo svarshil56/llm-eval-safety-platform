@@ -8,12 +8,13 @@ from backend.app.services import (
     get_safety_run_with_results,
     job_manager,
     list_multiturn_runs_service,
+    mutate_safety_prompt_service,
     run_multiturn_safety_service,
     run_safety_evaluation,
 )
 from backend.app.api.routes.datasets import resolve_dataset_path
 from backend.app.api.routes.evaluations import _extract_keys
-from backend.app.schemas import MultiTurnSafetyRunRequest, SafetyRunRequest
+from backend.app.schemas import MultiTurnSafetyRunRequest, SafetyMutateRequest, SafetyRunRequest
 
 router = APIRouter(prefix="/api/safety", tags=["safety"])
 
@@ -36,6 +37,7 @@ def run_safety_suite(
             report, stored = run_safety_evaluation(
                 ds_path,
                 block_on_input_detection=payload.block_on_input_detection,
+                enable_hybrid_detection=payload.enable_hybrid_detection,
                 provider_mode=payload.provider_mode,
                 model_name=effective_model,
                 max_cases=payload.max_cases,
@@ -61,6 +63,7 @@ def run_safety_suite(
     report, stored = run_safety_evaluation(
         ds_path,
         block_on_input_detection=payload.block_on_input_detection,
+        enable_hybrid_detection=payload.enable_hybrid_detection,
         provider_mode=payload.provider_mode,
         model_name=effective_model,
         max_cases=payload.max_cases,
@@ -76,6 +79,24 @@ def run_safety_suite(
         "report": report.model_dump(mode="json"),
         "stored_run": stored.model_dump(mode="json") if stored else None,
     }
+
+
+@router.post("/mutate")
+def mutate_safety_prompt(payload: SafetyMutateRequest, request: Request):
+    """Mutate a synthetic test prompt using paraphrase, encoding, role-play, or escalation."""
+    or_key, oai_key, sess_gen, _ = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_gen if payload.provider_mode != "mock" else None
+    )
+    mutated = mutate_safety_prompt_service(
+        payload.prompt,
+        strategy=payload.strategy,
+        provider_mode=payload.provider_mode,
+        model_name=effective_model,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
+    )
+    return {"mutation": mutated.model_dump(mode="json")}
 
 
 @router.get("/runs/{safety_run_id}")

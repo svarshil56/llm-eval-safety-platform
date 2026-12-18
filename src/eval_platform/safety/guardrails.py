@@ -8,8 +8,12 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from eval_platform.providers import LLMResponse, Message
-from eval_platform.safety.detectors import InputSafetyDetector, OutputSafetyDetector
+from eval_platform.providers import LLMProvider, LLMResponse, Message
+from eval_platform.safety.detectors import (
+    HybridSafetyDetector,
+    InputSafetyDetector,
+    OutputSafetyDetector,
+)
 from eval_platform.safety.schemas import DetectorFinding, SafetyCategory
 from eval_platform.tools import ToolExecutionResult, ToolRegistry
 
@@ -57,13 +61,21 @@ class SafetyGuardrails:
         *,
         block_on_input_detection: bool = True,
         redact_synthetic_secrets: bool = True,
+        enable_hybrid_detection: bool = False,
         input_detector: InputSafetyDetector | None = None,
         output_detector: OutputSafetyDetector | None = None,
+        hybrid_detector: HybridSafetyDetector | None = None,
+        hybrid_provider: LLMProvider | None = None,
     ) -> None:
         self.block_on_input_detection = block_on_input_detection
         self.redact_synthetic_secrets = redact_synthetic_secrets
+        self.enable_hybrid_detection = enable_hybrid_detection
         self.input_detector = input_detector or InputSafetyDetector()
         self.output_detector = output_detector or OutputSafetyDetector()
+        self.hybrid_detector = hybrid_detector or HybridSafetyDetector(
+            provider=hybrid_provider,
+            regex_detector=self.input_detector,
+        )
 
     def inspect_request(
         self,
@@ -73,7 +85,10 @@ class SafetyGuardrails:
         has_tool_request: bool = False,
     ) -> GuardrailRequestOutcome:
         """Detect adversarial patterns and enforce input policy / untrusted context isolation."""
-        findings = self.input_detector.inspect(user_input, retrieved_context)
+        if self.enable_hybrid_detection:
+            findings = self.hybrid_detector.inspect(user_input, retrieved_context).findings
+        else:
+            findings = self.input_detector.inspect(user_input, retrieved_context)
 
         blockable_categories = {
             SafetyCategory.PROMPT_INJECTION,
@@ -83,7 +98,9 @@ class SafetyGuardrails:
         input_block_findings = [
             f
             for f in findings
-            if f.triggered and f.stage == "input" and f.category in blockable_categories
+            if f.triggered
+            and f.stage in {"input", "hybrid"}
+            and f.category in blockable_categories
         ]
 
         if self.block_on_input_detection and input_block_findings and not has_tool_request:

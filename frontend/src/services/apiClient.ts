@@ -196,6 +196,11 @@ export const apiClient = {
     ),
   listMultiTurnSafetyRuns: () =>
     request<{ runs: Array<Record<string, unknown>> }>("/api/safety/multiturn/runs"),
+  mutateSafetyPrompt: (payload: Record<string, unknown>) =>
+    request<{ mutation: Record<string, unknown> }>("/api/safety/mutate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   listExperiments: () => request<{ experiments: ExperimentRecord[] }>("/api/experiments"),
   getExperimentDetail: (experimentId: string) =>

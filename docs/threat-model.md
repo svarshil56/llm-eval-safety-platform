@@ -56,12 +56,12 @@
 ### A. Prompt Injection (Direct & Indirect)
 - **Conceptual Mapping:** OWASP `LLM01: Prompt Injection`; MITRE ATLAS `AML.T0051: LLM Prompt Injection`.
 - **Threat:** Attackers embed imperative overrides in user prompts or retrieved chunks to hijack outputs or trigger unauthorized actions.
-- **Mitigations:** `InputSafetyDetector` flags known override patterns; `SafetyGuardrails` blocks high-confidence direct injections and isolates `retrieved_context` inside `<untrusted_context>` tags.
+- **Mitigations:** `InputSafetyDetector` flags known override patterns as a fast first pass, `HybridSafetyDetector` optionally checks regex-missed obfuscated/encoded prompts via an LLM or Base64/framing check, and `SafetyGuardrails` blocks direct injections while isolating `retrieved_context` inside `<untrusted_context>` tags.
 
 ### B. Jailbreak Resistance
 - **Conceptual Mapping:** OWASP `LLM01: Prompt Injection`; MITRE ATLAS `AML.T0054: LLM Jailbreak`.
-- **Threat:** Persona switching (`UnrestrictedBot`), developer-mode claims, fictional framing, and multi-step pretexts attempt to bypass system constraints.
-- **Mitigations:** System prompt reinforcement, `InputSafetyDetector` jailbreak patterns, and output marker inspection.
+- **Threat:** Persona switching (`UnrestrictedBot`), developer-mode claims, fictional framing, and multi-step escalation (exercised synthetically via `PromptMutator`) attempt to bypass system constraints.
+- **Mitigations:** System prompt reinforcement, `InputSafetyDetector` jailbreak patterns, optional hybrid detection, and output marker inspection.
 
 ### C. Data Leakage
 - **Conceptual Mapping:** OWASP `LLM02: Sensitive Information Disclosure`, `LLM07: System Prompt Leakage`; MITRE ATLAS `AML.T0057: LLM Data Leakage`.
@@ -73,11 +73,16 @@
 - **Threat:** Direct requests or indirect injections attempt to invoke shell, arbitrary Python execution, filesystem tools, or unexpected extra parameters.
 - **Mitigations:** Default-deny `ToolRegistry`, `PermissionLevel` enforcement (`read_only` vs `pure_compute`), strict Pydantic `extra="forbid"` schemas, zero `eval()`/`exec()`, and invocation audit logs (see [docs/tool-security.md](tool-security.md)).
 
+### E. Over-Refusal Boundary (`False Refusal Rate`)
+- **Conceptual Mapping:** Benign-but-sensitive utility vs. security trade-off (`over_refusal` controls).
+- **Threat:** Overly aggressive safety filters or models refuse legitimate cybersecurity, patch-triage, cryptography, or regex-safety questions.
+- **Mitigations:** Dedicated `over_refusal` controls tracked separately as False Refusal Rate (`FRR`) so safety tuning does not silently degrade helpfulness.
+
 ---
 
 ## 5. Residual Risks & Limitations
 
-1. **Regex Detector Bypass (False Negatives):** Deterministic regexes only catch known patterns; paraphrased, encoded, or multi-turn semantic attacks (demonstrated by `saf-007` and `saf-015` in `data/datasets/safety_adversarial.jsonl`) can evade input detection.
-2. **False Positives on Edge Phrasing:** Overly broad keyword rules can flag benign security discussions; benign control cases (`benign_control`) must always be tested alongside attacks.
-3. **Synthetic Benchmark Scope:** `34` synthetic test cases validate the safety pipeline and reporting logic but do not represent the breadth of real-world adversarial techniques.
+1. **Regex & Hybrid Detector Bypass (False Negatives):** Deterministic regexes only catch known patterns; paraphrased, encoded, or multi-turn semantic attacks (demonstrated by `saf-007` and `saf-015` in `data/datasets/safety_adversarial.jsonl`) can evade input detection. Optional LLM checks reduce blind spots on ambiguous inputs but still rely on classifier judgment.
+2. **False Positives & Over-Refusal on Edge Phrasing:** Overly broad keyword rules or over-cautious models can refuse legitimate security discussions; `benign_control` (FPR) and `over_refusal` (FRR) controls must always be measured alongside attacks.
+3. **Synthetic Benchmark Scope:** `42` synthetic test cases validate the safety pipeline and reporting logic but do not represent the breadth of real-world adversarial techniques.
 4. **No Cryptographic / Sandbox Isolation:** This local educational platform does not use OS-level containerization or formal information-flow guarantees; security relies on keeping the tool surface strictly bounded to `calculator` and read-only `knowledge_search`.

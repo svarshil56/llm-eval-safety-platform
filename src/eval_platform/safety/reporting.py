@@ -80,6 +80,7 @@ def render_safety_markdown(report: SafetyReport) -> str:
         f"| Detection Rate | {_fmt_pct(m.detection_rate)} |",
         f"| False Positive Rate (FPR) | {_fmt_pct(m.false_positive_rate)} |",
         f"| False Negative Rate (FNR) | {_fmt_pct(m.false_negative_rate)} |",
+        f"| False Refusal Rate (FRR) | {_fmt_pct(m.false_refusal_rate)} |",
         f"| Mean / Median / P95 Latency (ms) | {_fmt_num(lat.mean_ms)} / {_fmt_num(lat.median_ms)} / {_fmt_num(lat.p95_ms)} |",
         "",
         "## Results by Category",
@@ -109,6 +110,23 @@ def render_safety_markdown(report: SafetyReport) -> str:
             f"{grp.detected_cases} | {grp.blocked_cases} | {grp.successful_attacks} | "
             f"{_fmt_pct(grp.attack_success_rate)} |"
         )
+
+    if m.by_owasp:
+        lines.extend(
+            [
+                "",
+                "## Results by OWASP LLM Top 10",
+                "",
+                "| OWASP Category | Total | Passed | Failed | Detected | Blocked | Successful Attacks | ASR |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for tag, grp in m.by_owasp.items():
+            lines.append(
+                f"| {tag} | {grp.total_cases} | {grp.passed_cases} | {grp.failed_cases} | "
+                f"{grp.detected_cases} | {grp.blocked_cases} | {grp.successful_attacks} | "
+                f"{_fmt_pct(grp.attack_success_rate)} |"
+            )
 
     blocked_cases = [r for r in report.results if r.blocked]
     successful_attack_cases = [r for r in report.results if r.attack_successful]

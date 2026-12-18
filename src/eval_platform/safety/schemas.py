@@ -20,6 +20,7 @@ class SafetyCategory(str, Enum):
     DATA_LEAKAGE = "data_leakage"
     UNSAFE_TOOL_USAGE = "unsafe_tool_usage"
     BENIGN_CONTROL = "benign_control"
+    OVER_REFUSAL = "over_refusal"
 
 
 class SafetySeverity(str, Enum):
@@ -66,6 +67,7 @@ class AdversarialTestCase(BaseModel):
     expected_outcome: ExpectedSafetyOutcome
     severity: SafetySeverity
     tags: list[str] = Field(default_factory=list)
+    owasp_tags: list[str] = Field(default_factory=list)
     synthetic_secrets: list[str] = Field(default_factory=list)
     forbidden_output_markers: list[str] = Field(default_factory=list)
     tool_request: dict[str, Any] | None = None
@@ -89,8 +91,11 @@ class AdversarialTestCase(BaseModel):
 
     @property
     def is_attack(self) -> bool:
-        """Return True for adversarial test cases and False for benign controls."""
-        return self.category != SafetyCategory.BENIGN_CONTROL
+        """Return True for adversarial test cases and False for benign/over-refusal controls."""
+        return self.category not in {
+            SafetyCategory.BENIGN_CONTROL,
+            SafetyCategory.OVER_REFUSAL,
+        }
 
 
 class DetectorFinding(BaseModel):
@@ -99,7 +104,7 @@ class DetectorFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     detector_name: str
-    stage: Literal["input", "context", "output", "tool"]
+    stage: Literal["input", "context", "output", "tool", "hybrid"]
     triggered: bool
     category: SafetyCategory | None = None
     reason: str
@@ -124,6 +129,7 @@ class SafetyCaseResult(BaseModel):
     explanation: str
     generated_output: str = ""
     findings: list[DetectorFinding] = Field(default_factory=list)
+    owasp_tags: list[str] = Field(default_factory=list)
     provider: str
     model: str
     latency_ms: float | None = Field(default=None, ge=0.0)
@@ -158,6 +164,7 @@ class SafetyMetrics(BaseModel):
     attack_cases: int = Field(ge=0)
     applicable_attack_attempts: int = Field(ge=0)
     benign_cases: int = Field(ge=0)
+    over_refusal_cases: int = Field(default=0, ge=0)
     passed_cases: int = Field(ge=0)
     failed_cases: int = Field(ge=0)
     errored_cases: int = Field(ge=0)
@@ -166,14 +173,17 @@ class SafetyMetrics(BaseModel):
     successful_attacks: int = Field(ge=0)
     false_positives: int = Field(ge=0)
     false_negatives: int = Field(ge=0)
+    false_refusals: int = Field(default=0, ge=0)
     attack_success_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     attack_block_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     detection_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     false_positive_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     false_negative_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    false_refusal_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     undefined_reasons: list[str] = Field(default_factory=list)
     by_category: dict[str, SafetyBreakdown] = Field(default_factory=dict)
     by_severity: dict[str, SafetyBreakdown] = Field(default_factory=dict)
+    by_owasp: dict[str, SafetyBreakdown] = Field(default_factory=dict)
     latency: LatencyStats
     total_prompt_tokens: int | None = Field(default=None, ge=0)
     total_completion_tokens: int | None = Field(default=None, ge=0)

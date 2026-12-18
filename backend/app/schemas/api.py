@@ -417,6 +417,7 @@ class SafetyRunRequest(BaseModel):
 
     dataset_name: str = "safety_adversarial.jsonl"
     block_on_input_detection: bool = True
+    enable_hybrid_detection: bool = False
     provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
     model_name: str | None = None
     max_cases: int | None = Field(default=None, ge=1, le=500)
@@ -424,6 +425,17 @@ class SafetyRunRequest(BaseModel):
     save_files: bool = False
     experiment_id: str | None = None
     background: bool = False
+
+
+class SafetyMutateRequest(BaseModel):
+    """Request to mutate a synthetic prompt using a red-team framing strategy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(..., min_length=1)
+    strategy: Literal["paraphrase", "encoding", "role_play", "multi_turn_escalation"] = "paraphrase"
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
 
 
 class MultiTurnSafetyRunRequest(BaseModel):
