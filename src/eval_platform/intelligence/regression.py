@@ -198,8 +198,15 @@ def analyze_paired_cases(
             buckets["unchanged_passes"].append(cid)
         else:
             status = CaseTransitionStatus.ERROR_TRANSITION
-            if c.result_status != "completed" or c.passed is False:
+            if b.passed is True and (c.result_status != "completed" or c.passed is False):
                 buckets["newly_failing"].append(cid)
+            elif (
+                (b.result_status != "completed" or b.passed is False)
+                and (c.result_status != "completed" or c.passed is False)
+            ):
+                buckets["unchanged_failures"].append(cid)
+            elif b.result_status != "completed" and c.passed is True:
+                buckets["fixed"].append(cid)
 
         score_delta = (
             round(c.score - b.score, 4)
