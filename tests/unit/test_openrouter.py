@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.services import evaluate_single_judge, run_interactive_evaluation, run_safety_evaluation
+from backend.app.services import evaluate_single_judge, run_interactive_evaluation, run_safety_evaluation
 from eval_platform.config import Settings
 from eval_platform.datasets.schemas import Severity
 from eval_platform.datasets.schemas import TestCase as EvalTestCase

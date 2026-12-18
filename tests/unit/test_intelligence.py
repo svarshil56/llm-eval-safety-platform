@@ -8,10 +8,9 @@ from pathlib import Path
 
 import httpx
 import pytest
-from streamlit.testing.v1 import AppTest
 
-from app.config import ROOT_DIR
-from app.services import (
+from backend.app.config import ROOT_DIR
+from backend.app.services import (
     analyze_failures_service,
     evaluate_raw_confidence_service,
     list_metamorphic_runs_service,
@@ -569,14 +568,6 @@ def test_intelligence_services_cli_and_dashboard_page(
     assert intel_cli_main(["--db-path", str(db_path), "metamorphic", "--dataset", "data/datasets/sample_eval.jsonl", "--max-cases", "1", "--persist"]) == 0
     assert intel_cli_main(["--db-path", str(db_path), "multiturn", "--max-scenarios", "2", "--persist"]) == 0
     assert intel_cli_main(["confidence", "--dataset", "data/datasets/confidence_calibration.jsonl"]) == 0
-
-    # AppTest check visiting Evaluation Intelligence page cleanly
-    monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    monkeypatch.setenv("PROVIDER_MODE", "mock")
-    at = AppTest.from_file(str(ROOT_DIR / "app" / "main.py"), default_timeout=20)
-    at.run()
-    at.sidebar.radio[0].set_value("Evaluation Intelligence").run()
-    assert not at.exception
 
 
 def test_logprobs_propagation_judge_confidence_and_structural_entailment(

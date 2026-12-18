@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from app.config import DEFAULT_REPORTS_DIR, build_runtime_settings, get_storage_service
+from backend.app.config import DEFAULT_REPORTS_DIR, build_runtime_settings, get_storage_service
 from eval_platform.safety import (
     SAFETY_LIMITATIONS_NOTICE,
     AdversarialTestCase,
@@ -40,12 +40,16 @@ def run_safety_evaluation(
     save_files: bool = False,
     experiment_id: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[SafetyReport, StoredSafetyRun | None]:
     """Run Phase 8 SafetyRunner against an adversarial dataset and optionally persist."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     guardrails = SafetyGuardrails(block_on_input_detection=block_on_input_detection)
     runner = SafetyRunner.from_settings(

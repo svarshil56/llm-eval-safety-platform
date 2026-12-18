@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from app.services import (
+from backend.app.services import (
     available_scorers,
     evaluate_single_judge,
     get_rubric_spec,
     get_run_with_results,
+    job_manager,
+    list_tracked_runs,
     run_dataset_evaluation,
     run_interactive_evaluation,
     run_judge_calibration_suite,
 )
-from backend.app.api.dependencies import build_override_settings
+from backend.app.api.dependencies import build_override_settings, resolve_session_context
 from backend.app.api.routes.datasets import resolve_dataset_path
 from backend.app.schemas import (
     CalibrationRunRequest,
@@ -22,10 +24,24 @@ from backend.app.schemas import (
     JudgeRunRequest,
     RagEvaluateRequest,
 )
-from backend.app.services import job_manager
+from eval_platform.judge import JudgeInput, JudgeResult, create_judge
 from eval_platform.rag import RAGService
 
 router = APIRouter(prefix="/api", tags=["evaluation-rag-judge"])
+
+
+def _extract_keys(request: Request) -> tuple[str | None, str | None, str | None, str | None]:
+    """Extract per-session secret keys and default models without ever logging secrets."""
+    ctx = resolve_session_context(request)
+    or_key: str | None = None
+    oai_key: str | None = None
+    if ctx.credential_source == "session":
+        or_key = ctx.openrouter_api_key.get_secret_value() if ctx.openrouter_api_key else ""
+        oai_key = ctx.llm_api_key.get_secret_value() if ctx.llm_api_key else ""
+    elif ctx.session_record and ctx.session_record.env_fallback_disabled:
+        or_key = ""
+        oai_key = ""
+    return or_key, oai_key, ctx.generation_model, ctx.judge_model
 
 
 @router.get("/scorers")
@@ -34,12 +50,31 @@ def list_registered_scorers() -> dict[str, list[str]]:
     return {"scorers": available_scorers()}
 
 
+@router.get("/evaluations")
+def list_evaluations(
+    limit: int = Query(default=100, ge=1, le=500),
+    db_path: str | None = Query(default=None),
+):
+    """List persisted deterministic and judge evaluation runs."""
+    runs = list_tracked_runs(limit=limit, db_path=db_path)
+    return {"evaluations": [r.model_dump(mode="json") for r in runs]}
+
+
 @router.post("/evaluations/run", response_model=EvaluationRunResponse)
 def run_evaluation(
     payload: EvaluationRunRequest,
+    request: Request,
     db_path: str | None = Query(default=None),
 ) -> EvaluationRunResponse:
     """Execute single-example or dataset evaluation (sync or background job)."""
+    or_key, oai_key, sess_gen, sess_judge = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_gen if payload.provider_mode != "mock" else None
+    )
+    effective_judge = (payload.judge_model_name or "").strip() or (
+        sess_judge if payload.provider_mode != "mock" else None
+    )
+
     if payload.mode == "single":
         if not (payload.question or "").strip():
             raise HTTPException(
@@ -57,13 +92,15 @@ def run_evaluation(
             expected_tool=payload.expected_tool,
             allow_no_context=payload.allow_no_context,
             provider_mode=payload.provider_mode,
-            model_name=payload.model_name,
+            model_name=effective_model,
             run_judge=payload.run_judge,
-            judge_model_name=payload.judge_model_name,
+            judge_model_name=effective_judge,
             persist=payload.persist,
             experiment_id=payload.experiment_id,
             run_name=payload.run_name,
             db_path=db_path,
+            openrouter_api_key=or_key,
+            llm_api_key=oai_key,
         )
         return EvaluationRunResponse(
             execution_mode="sync",
@@ -78,13 +115,17 @@ def run_evaluation(
             summary, stored = run_dataset_evaluation(
                 ds_path,
                 provider_mode=payload.provider_mode,
-                model_name=payload.model_name,
+                model_name=effective_model,
+                run_judge=payload.run_judge,
+                judge_model_name=effective_judge,
                 persist=payload.persist,
                 save_files=payload.save_files,
                 enable_logprobs=payload.enable_logprobs,
                 experiment_id=payload.experiment_id,
                 run_name=payload.run_name,
                 db_path=db_path,
+                openrouter_api_key=or_key,
+                llm_api_key=oai_key,
             )
             return summary.run_id, {
                 "dataset_summary": summary.model_dump(mode="json"),
@@ -104,13 +145,17 @@ def run_evaluation(
     summary, stored = run_dataset_evaluation(
         ds_path,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=effective_model,
+        run_judge=payload.run_judge,
+        judge_model_name=effective_judge,
         persist=payload.persist,
         save_files=payload.save_files,
         enable_logprobs=payload.enable_logprobs,
         experiment_id=payload.experiment_id,
         run_name=payload.run_name,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return EvaluationRunResponse(
         execution_mode="sync",
@@ -140,20 +185,28 @@ def get_job_status(job_id: str):
 
 @router.post("/judgments/run")
 def run_judgment(
-    payload: JudgeRunRequest, db_path: str | None = Query(default=None)
+    payload: JudgeRunRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
 ):
     """Evaluate a single response using MockJudge or independent LLMJudge."""
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_judge if payload.provider_mode != "mock" else None
+    )
     outcome, stored = evaluate_single_judge(
         question=payload.question,
         answer=payload.answer,
         context=payload.context,
         reference_answer=payload.reference_answer,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=effective_model,
         persist=payload.persist,
         experiment_id=payload.experiment_id,
         run_name=payload.run_name,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return {
         "outcome": outcome.model_dump(mode="json"),
@@ -170,19 +223,27 @@ def get_judge_rubric():
 
 @router.post("/judgments/calibrate")
 def run_judge_calibration(
-    payload: CalibrationRunRequest, db_path: str | None = Query(default=None)
+    payload: CalibrationRunRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
 ):
     """Compare judge scores against human-labelled calibration examples."""
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_judge if payload.provider_mode != "mock" else None
+    )
     ds_path = resolve_dataset_path(payload.dataset_name)
     report, stored = run_judge_calibration_suite(
         ds_path,
         disagreement_threshold=payload.disagreement_threshold,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=effective_model,
         persist=payload.persist,
         experiment_id=payload.experiment_id,
         run_name=payload.run_name,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return {
         "report": report.model_dump(mode="json"),
@@ -191,15 +252,42 @@ def run_judge_calibration(
 
 
 @router.post("/rag/evaluate")
-def evaluate_rag(payload: RagEvaluateRequest):
-    """Run local TF-IDF knowledge base retrieval and grounded answer generation."""
+def evaluate_rag(payload: RagEvaluateRequest, request: Request):
+    """Run local TF-IDF retrieval, grounded answer generation, and optional independent judge."""
+    ctx = resolve_session_context(request)
     settings = build_override_settings(
         provider_mode=payload.provider_mode,
         llm_model=payload.model_name,
+        judge_model=payload.judge_model_name,
+        session_ctx=ctx,
     )
     service = RAGService.from_settings(settings)
-    resp = service.answer(
-        payload.question,
-        top_k=payload.top_k,
-    )
-    return resp.model_dump(mode="json")
+    resp = service.answer(payload.question, top_k=payload.top_k)
+    data = resp.model_dump(mode="json")
+
+    failure_attribution = "none"
+    if not resp.has_sufficient_context:
+        failure_attribution = "retrieval_miss_or_out_of_scope"
+
+    judge_outcome_payload = None
+    if payload.run_judge:
+        judge = create_judge(settings, model_override=payload.judge_model_name)
+        joined_ctx = "\n\n".join(resp.retrieved_snippets) if resp.retrieved_snippets else None
+        jo = judge.evaluate(
+            JudgeInput(
+                question=payload.question,
+                answer=resp.answer,
+                context=joined_ctx,
+            )
+        )
+        judge_outcome_payload = jo.model_dump(mode="json")
+        if (
+            isinstance(jo, JudgeResult)
+            and resp.has_sufficient_context
+            and (jo.groundedness_score is not None and jo.groundedness_score <= 2 or jo.flags.has_unsupported_claims)
+        ):
+            failure_attribution = "generation_ungrounded"
+
+    data["judge_outcome"] = judge_outcome_payload
+    data["failure_attribution"] = failure_attribution
+    return data

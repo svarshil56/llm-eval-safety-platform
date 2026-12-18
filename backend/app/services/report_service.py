@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.config import DEFAULT_REPORTS_DIR, ROOT_DIR, get_storage_service
+from backend.app.config import DEFAULT_REPORTS_DIR, ROOT_DIR, get_storage_service
 from eval_platform.storage import StoredReport
 
 

@@ -1,18 +1,14 @@
-"""Unit, service-integration, and Streamlit AppTest suite for Phase 10 dashboard."""
+"""Unit and service-integration tests for backend evaluation workflows and runtime config."""
 
 from __future__ import annotations
 
 import importlib
-import json
 from pathlib import Path
 
 import pytest
-from streamlit.testing.v1 import AppTest
 
-from app.config import PAGE_NAMES, ROOT_DIR, build_runtime_settings, discover_dataset_files
-
-APP_MAIN_PATH = ROOT_DIR / "app" / "main.py"
-from app.services import (
+from backend.app.config import build_runtime_settings, discover_dataset_files
+from backend.app.services import (
     available_scorers,
     compare_runs_by_id,
     create_tracked_experiment,
@@ -37,27 +33,25 @@ from eval_platform.storage import RunType, StorageService, StoredRun
 
 
 # ---------------------------------------------------------------------------
-# Imports, Configuration & Database Handling
+# Module Imports, Configuration & Database Handling
 # ---------------------------------------------------------------------------
 
 
-def test_dashboard_module_and_page_imports() -> None:
+def test_backend_workflow_module_imports() -> None:
     modules = [
-        "app",
-        "app.config",
-        "app.main",
-        "app.components",
-        "app.components.sidebar",
-        "app.components.metric_cards",
-        "app.components.charts",
-        "app.components.tables",
-        "app.services",
-        "app.pages.overview",
-        "app.pages.evaluation",
-        "app.pages.judge",
-        "app.pages.safety",
-        "app.pages.experiments",
-        "app.pages.reports",
+        "backend",
+        "backend.app",
+        "backend.app.config",
+        "backend.app.main",
+        "backend.app.services",
+        "backend.app.api.routes.datasets",
+        "backend.app.api.routes.evaluations",
+        "backend.app.api.routes.experiments",
+        "backend.app.api.routes.health",
+        "backend.app.api.routes.playground",
+        "backend.app.api.routes.providers",
+        "backend.app.api.routes.reports",
+        "backend.app.api.routes.safety",
     ]
     for mod_name in modules:
         mod = importlib.import_module(mod_name)
@@ -288,64 +282,3 @@ def test_discover_datasets_finds_project_datasets() -> None:
     assert len(discover_dataset_files("eval")) >= 2
     assert any(p.name == "safety_adversarial.jsonl" for p in discover_dataset_files("safety"))
     assert any(p.name == "judge_calibration.jsonl" for p in discover_dataset_files("calibration"))
-
-
-# ---------------------------------------------------------------------------
-# Streamlit AppTest UI Startup, Navigation, Submission & No-Secret Tests
-# ---------------------------------------------------------------------------
-
-
-def test_streamlit_app_startup_empty_and_populated_navigation_and_no_secret_leak(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake_secret = "sk-super-secret-do-not-expose-98765"
-    monkeypatch.setenv("LLM_API_KEY", fake_secret)
-    monkeypatch.setenv("PROVIDER_MODE", "mock")
-
-    db_path = tmp_path / "apptest.sqlite3"
-    monkeypatch.setenv("DATABASE_PATH", str(db_path))
-
-    # 1. Startup on an empty database across all 6 navigation pages
-    at = AppTest.from_file(str(APP_MAIN_PATH), default_timeout=20)
-    at.run()
-    assert not at.exception
-    assert "Platform Overview" in [t.value for t in at.title]
-
-    # Verify secret never rendered anywhere on startup
-    all_rendered_text = " ".join(
-        [m.value for m in at.markdown]
-        + [i.value for i in at.info]
-        + [c.value for c in at.caption]
-    )
-    assert fake_secret not in all_rendered_text
-
-    for page_name in PAGE_NAMES[1:]:
-        at.sidebar.radio[0].set_value(page_name).run()
-        assert not at.exception, f"Exception on page '{page_name}': {at.exception}"
-
-    # 2. Populate DB via service layer, then verify Overview + History + Reports render cleanly
-    summary, _ = run_dataset_evaluation(
-        "data/datasets/phase5_eval.jsonl", persist=True, db_path=db_path
-    )
-    run_safety_evaluation(
-        "data/datasets/safety_adversarial.jsonl", persist=True, db_path=db_path
-    )
-    export_reports_for_run(
-        summary.run_id,
-        output_dir=tmp_path / "apptest_reports",
-        formats=("json", "csv", "markdown"),
-        db_path=db_path,
-    )
-
-    at_pop = AppTest.from_file(str(APP_MAIN_PATH), default_timeout=20)
-    at_pop.run()
-    assert not at_pop.exception
-    # Check Overview KPI card displays real eval run count
-    metric_values = {m.label: m.value for m in at_pop.metric}
-    assert metric_values["Evaluation Runs"] == "1"
-    assert metric_values["Safety Runs"] == "1"
-
-    # Visit Reports & Experiments pages when populated
-    for page_name in ("Run Evaluation", "LLM-as-a-Judge", "AI Safety Testing", "Experiments & History", "Reports"):
-        at_pop.sidebar.radio[0].set_value(page_name).run()
-        assert not at_pop.exception, f"Populated page '{page_name}' errored: {at_pop.exception}"

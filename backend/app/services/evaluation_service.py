@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import DEFAULT_REPORTS_DIR, build_runtime_settings, get_storage_service
+from backend.app.config import DEFAULT_REPORTS_DIR, build_runtime_settings, get_storage_service
 from eval_platform.datasets import load_dataset
 from eval_platform.datasets.schemas import TestCase
 from eval_platform.evaluation.runner import EvaluationRunner, build_default_scorers
@@ -88,6 +88,8 @@ def run_interactive_evaluation(
     experiment_id: str | None = None,
     run_name: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> InteractiveEvalReport:
     """Evaluate a single interactive question/answer against selected backend scorers."""
     cleaned_question = question.strip()
@@ -101,6 +103,8 @@ def run_interactive_evaluation(
         llm_model=model_name,
         judge_model=judge_model_name,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
 
     cleaned_context = context.strip() or None
@@ -280,18 +284,25 @@ def run_dataset_evaluation(
     *,
     provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
     model_name: str | None = None,
+    run_judge: bool = False,
+    judge_model_name: str | None = None,
     persist: bool = True,
     save_files: bool = False,
     enable_logprobs: bool = False,
     experiment_id: str | None = None,
     run_name: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[EvaluationRunSummary, StoredRun | None]:
     """Execute a full dataset through the Phase 5 EvaluationRunner and optionally persist it."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
+        judge_model=judge_model_name,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     runner = EvaluationRunner.from_settings(
         settings,
@@ -299,6 +310,37 @@ def run_dataset_evaluation(
         enable_logprobs=enable_logprobs,
     )
     summary = runner.run(dataset_path, save_results=save_files)
+
+    judge_meta: dict[str, Any] = {}
+    if run_judge:
+        judge = create_judge(settings, model_override=judge_model_name)
+        rel_scores: list[int] = []
+        gnd_scores: list[int] = []
+        cmp_scores: list[int] = []
+        for res in summary.results:
+            if res.status != CaseExecutionStatus.COMPLETED or not res.generated_output:
+                continue
+            ji = JudgeInput(question=res.input, answer=res.generated_output)
+            jo = judge.evaluate(ji)
+            if isinstance(jo, JudgeResult):
+                res.details["judge_result"] = jo.model_dump(mode="json")
+                rel_scores.append(jo.relevance_score)
+                if jo.groundedness_score is not None:
+                    gnd_scores.append(jo.groundedness_score)
+                cmp_scores.append(jo.completeness_score)
+            else:
+                res.details["judge_error"] = jo.error_message
+        if rel_scores:
+            judge_meta = {
+                "judge_model": judge.model_name,
+                "judge_scores": {
+                    "relevance": round(sum(rel_scores) / len(rel_scores), 3),
+                    "groundedness": (
+                        round(sum(gnd_scores) / len(gnd_scores), 3) if gnd_scores else None
+                    ),
+                    "completeness": round(sum(cmp_scores) / len(cmp_scores), 3),
+                },
+            }
 
     stored: StoredRun | None = None
     if persist:
@@ -308,6 +350,15 @@ def run_dataset_evaluation(
             run_name=run_name.strip() if run_name and run_name.strip() else None,
             experiment_id=experiment_id or None,
         )
+        if judge_meta:
+            merged_agg = dict(stored.aggregate_metrics)
+            merged_agg.update(judge_meta)
+            merged_agg["generation_model"] = summary.model
+            stored = storage.runs.update_run_status(
+                stored.run_id,
+                stored.status,
+                aggregate_metrics=merged_agg,
+            )
     return summary, stored
 
 

@@ -2,27 +2,34 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
-from app.services import (
+from backend.app.services import (
     get_safety_run_with_results,
+    job_manager,
     list_multiturn_runs_service,
     run_multiturn_safety_service,
     run_safety_evaluation,
 )
 from backend.app.api.routes.datasets import resolve_dataset_path
+from backend.app.api.routes.evaluations import _extract_keys
 from backend.app.schemas import MultiTurnSafetyRunRequest, SafetyRunRequest
-from backend.app.services import job_manager
 
 router = APIRouter(prefix="/api/safety", tags=["safety"])
 
 
 @router.post("/run")
 def run_safety_suite(
-    payload: SafetyRunRequest, db_path: str | None = Query(default=None)
+    payload: SafetyRunRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
 ):
     """Execute synthetic adversarial safety tests (sync or background job)."""
     ds_path = resolve_dataset_path(payload.dataset_name)
+    or_key, oai_key, sess_gen, _ = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_gen if payload.provider_mode != "mock" else None
+    )
 
     if payload.background:
         def _bg_task():
@@ -30,12 +37,14 @@ def run_safety_suite(
                 ds_path,
                 block_on_input_detection=payload.block_on_input_detection,
                 provider_mode=payload.provider_mode,
-                model_name=payload.model_name,
+                model_name=effective_model,
                 max_cases=payload.max_cases,
                 persist=payload.persist,
                 save_files=payload.save_files,
                 experiment_id=payload.experiment_id,
                 db_path=db_path,
+                openrouter_api_key=or_key,
+                llm_api_key=oai_key,
             )
             return report.run_id, {
                 "report": report.model_dump(mode="json"),
@@ -53,12 +62,14 @@ def run_safety_suite(
         ds_path,
         block_on_input_detection=payload.block_on_input_detection,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=effective_model,
         max_cases=payload.max_cases,
         persist=payload.persist,
         save_files=payload.save_files,
         experiment_id=payload.experiment_id,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return {
         "execution_mode": "sync",
@@ -79,19 +90,27 @@ def get_safety_run(safety_run_id: str, db_path: str | None = Query(default=None)
 
 @router.post("/multiturn/run")
 def run_multiturn_safety(
-    payload: MultiTurnSafetyRunRequest, db_path: str | None = Query(default=None)
+    payload: MultiTurnSafetyRunRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
 ):
     """Execute synthetic multi-turn adversarial conversation scenarios."""
     ds_path = resolve_dataset_path(payload.dataset_name)
+    or_key, oai_key, sess_gen, _ = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_gen if payload.provider_mode != "mock" else None
+    )
     report, stored = run_multiturn_safety_service(
         ds_path,
         block_on_input_detection=payload.block_on_input_detection,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=effective_model,
         max_scenarios=payload.max_scenarios,
         persist=payload.persist,
         experiment_id=payload.experiment_id,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return {
         "report": report.model_dump(mode="json"),

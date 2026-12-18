@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import DATASETS_DIR
+from backend.app.config import DATASETS_DIR
 from backend.app.main import create_app
 
 
@@ -277,9 +277,29 @@ def test_full_api_workflow_and_restart_persistence(
         assert exp_rep.status_code == 201
         report_id = exp_rep.json()["reports"][0]["report_id"]
 
+        listed_reps = client.get("/api/reports", params={"db_path": str(db_path)})
+        assert listed_reps.status_code == 200
+        assert all(item["file_exists"] is True for item in listed_reps.json()["reports"])
+
         dl_resp = client.get(f"/api/reports/{report_id}/download", params={"db_path": str(db_path)})
         assert dl_resp.status_code == 200
         assert len(dl_resp.text) > 20
+
+        # Check JSON schema interactive evaluation works with provided json_schema_text
+        js_eval = client.post(
+            "/api/evaluations/run",
+            json={
+                "mode": "single",
+                "question": "Return JSON summary",
+                "answer_mode": "provided",
+                "provided_answer": '{"status": 201, "meaning": "Created"}',
+                "selected_scorers": ["json_schema"],
+                "json_schema_text": '{"type": "object", "required": ["status", "meaning"]}',
+                "persist": False,
+            },
+        )
+        assert js_eval.status_code == 200
+        assert js_eval.json()["single_report"]["overall_passed"] is True
 
     # 8. Simulated backend restart: fresh app instance reads all persisted SQLite records
     app2 = create_app()

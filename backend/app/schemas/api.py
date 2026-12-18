@@ -26,7 +26,7 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok", "degraded"]
     service: str = "AI Eval Studio API"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     effective_provider_mode: str
     main_model: str
     judge_model: str
@@ -67,27 +67,79 @@ class SafeSettingsResponse(BaseModel):
     rag_top_k: int
 
 
+# ---------------------------------------------------------------------------
+# Dynamic Session Provider Configuration & Models Catalog
+# ---------------------------------------------------------------------------
+
+
+class ProviderConnectRequest(BaseModel):
+    """Connect an OpenRouter or OpenAI-compatible API key into an isolated session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["openrouter", "openai_compatible"] = "openrouter"
+    api_key: str = Field(..., min_length=4, max_length=512)
+    generation_model: str | None = None
+    judge_model: str | None = None
+    verify_connection: bool = False
+
+
+class ProviderStatusResponse(BaseModel):
+    """Sanitized session connection state returned to the browser (never includes secret key)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connected: bool
+    credential_source: Literal["session", "env_fallback", "none"]
+    provider: Literal["openrouter", "openai_compatible"] | None = None
+    masked_key: str | None = None
+    generation_model: str | None = None
+    judge_model: str | None = None
+    expires_at: datetime | None = None
+    base_url: str = "https://openrouter.ai/api/v1"
+
+
+class ProviderModelsUpdateRequest(BaseModel):
+    """Persist selected generation and judge models in the current server session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    generation_model: str | None = None
+    judge_model: str | None = None
+
+
 class ModelCatalogItem(BaseModel):
-    """Configured or selectable model entry with role & cost/key metadata."""
+    """Configured or dynamic model entry with pricing, context length, and capabilities."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     label: str
-    provider: Literal["mock", "openrouter", "openai_compatible"]
+    name: str
+    provider: str
     role: Literal["main", "judge", "both"]
     description: str
     requires_api_key: bool
     available: bool
     is_mock: bool
+    context_length: int | None = None
+    prompt_price_per_million: float | None = None
+    completion_price_per_million: float | None = None
+    is_free: bool = False
+    capabilities: list[str] = Field(default_factory=list)
+    supports_json_mode: bool = False
+    supports_tools: bool = False
 
 
 class ModelsCatalogResponse(BaseModel):
-    """Catalog of configured providers and models available to run evaluations."""
+    """Dynamic model catalog response."""
 
     model_config = ConfigDict(extra="forbid")
 
     effective_provider_mode: str
+    catalog_source: Literal["openrouter_live", "configured_fallback"]
+    total_count: int
+    catalog_error: str | None = None
     models: list[ModelCatalogItem]
 
 
@@ -99,6 +151,7 @@ class ProviderTestRequest(BaseModel):
     provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
     role: Literal["main", "judge"] = "main"
     model_name: str | None = None
+    api_key_override: str | None = None
     prompt: str = Field(
         default="In one short sentence, what does HTTP status code 201 mean?",
         min_length=1,
@@ -122,6 +175,58 @@ class ProviderTestResponse(BaseModel):
     total_tokens: int | None = None
     cost_usd: float | None = None
     error_message: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Model Playground
+# ---------------------------------------------------------------------------
+
+
+class PlaygroundGenerateRequest(BaseModel):
+    """Single prompt playground generation request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    system_prompt: str = "You are a helpful, accurate AI assistant."
+    prompt: str = Field(..., min_length=1, max_length=8000)
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=512, ge=16, le=8192)
+
+
+class PlaygroundOutputItem(BaseModel):
+    """Structured single model playground output with honest telemetry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    model: str
+    is_mock: bool
+    content: str | None = None
+    finish_reason: str | None = None
+    latency_ms: float
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    cost_usd: float | None = None
+    cost_source: Literal["api_usage", "catalog_estimate", "unavailable"] = "unavailable"
+    error: str | None = None
+
+
+class PlaygroundCompareRequest(BaseModel):
+    """Side-by-side 2-model comparison request on the same prompt."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(..., min_length=1, max_length=8000)
+    system_prompt: str = "You are a helpful, accurate AI assistant."
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=512, ge=16, le=8192)
+    left_provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    left_model: str | None = None
+    right_provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    right_model: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -246,8 +351,9 @@ class RagEvaluateRequest(BaseModel):
     question: str = Field(..., min_length=1)
     provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
     model_name: str | None = None
+    judge_model_name: str | None = None
+    run_judge: bool = False
     top_k: int | None = Field(default=None, ge=1, le=10)
-    enable_logprobs: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -316,6 +422,28 @@ class CompareRunsRequest(BaseModel):
     max_new_failures: int = Field(default=0, ge=0)
     max_judge_score_drop: float = Field(default=0.5, ge=0.0, le=4.0)
     max_asr_increase: float = Field(default=0.02, ge=0.0, le=1.0)
+
+
+class ModelTargetSpec(BaseModel):
+    """Target model configuration for live multi-model benchmark comparison."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    label: str | None = None
+
+
+class MultiModelBenchmarkRequest(BaseModel):
+    """Run the same evaluation dataset against 2-4 models and compare trade-offs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "sample_eval.jsonl"
+    targets: list[ModelTargetSpec] = Field(..., min_length=2, max_length=4)
+    run_judge: bool = False
+    judge_model_name: str | None = None
+    persist: bool = True
 
 
 class FailureReviewRequest(BaseModel):

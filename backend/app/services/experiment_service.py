@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import get_storage_service
+from backend.app.config import get_storage_service
 from eval_platform.storage import (
     ExperimentRecord,
     HistoricalComparison,

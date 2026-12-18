@@ -1,4 +1,4 @@
-"""Dashboard configuration, safe settings construction, and path helpers."""
+"""Backend runtime configuration, safe settings construction, and path helpers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+from pydantic import SecretStr
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
 SRC_DIR = ROOT_DIR / "src"
 for _candidate in (str(ROOT_DIR), str(SRC_DIR)):
     if _candidate not in sys.path:
@@ -14,16 +16,6 @@ for _candidate in (str(ROOT_DIR), str(SRC_DIR)):
 
 from eval_platform.config import Settings, get_settings  # noqa: E402
 from eval_platform.storage import StorageService  # noqa: E402
-
-PAGE_NAMES: tuple[str, ...] = (
-    "Overview",
-    "Run Evaluation",
-    "LLM-as-a-Judge",
-    "AI Safety Testing",
-    "Experiments & History",
-    "Evaluation Intelligence",
-    "Reports",
-)
 
 DATASETS_DIR = ROOT_DIR / "data" / "datasets"
 DEFAULT_REPORTS_DIR = ROOT_DIR / "reports"
@@ -36,8 +28,10 @@ def build_runtime_settings(
     judge_model: str | None = None,
     prompt_version: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: SecretStr | str | None = None,
+    llm_api_key: SecretStr | str | None = None,
 ) -> Settings:
-    """Create a validated Settings copy overriding only non-secret UI selections."""
+    """Create a validated Settings copy overriding UI selections and optional session credentials."""
     base = get_settings()
     updates: dict[str, object] = {}
     effective_mode = provider_mode or base.resolve_provider_mode()
@@ -58,6 +52,18 @@ def build_runtime_settings(
         updates["prompt_version"] = prompt_version.strip()
     if db_path is not None and str(db_path).strip():
         updates["database_path"] = Path(str(db_path).strip())
+    if openrouter_api_key is not None:
+        updates["openrouter_api_key"] = (
+            openrouter_api_key
+            if isinstance(openrouter_api_key, SecretStr)
+            else SecretStr(openrouter_api_key)
+        )
+    if llm_api_key is not None:
+        updates["llm_api_key"] = (
+            llm_api_key
+            if isinstance(llm_api_key, SecretStr)
+            else SecretStr(llm_api_key)
+        )
     return base.model_copy(update=updates)
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from app.config import build_runtime_settings, get_storage_service
+from backend.app.config import build_runtime_settings, get_storage_service
 from eval_platform.judge import (
     CALIBRATION_LIMITATIONS_NOTICE,
     DEFAULT_RUBRIC,
@@ -42,6 +42,8 @@ def evaluate_single_judge(
     experiment_id: str | None = None,
     run_name: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[JudgeResult | JudgeFailure, StoredRun | None]:
     """Run Phase 6 MockJudge or LLMJudge on one question/answer pair."""
     settings = build_runtime_settings(
@@ -49,6 +51,8 @@ def evaluate_single_judge(
         judge_model=model_name,
         llm_model=model_name if provider_mode != "openrouter" else None,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     judge_input = JudgeInput(
         question=question,
@@ -83,6 +87,8 @@ def run_judge_calibration_suite(
     experiment_id: str | None = None,
     run_name: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[CalibrationReport, StoredRun | None]:
     """Run Phase 6 calibration against human-labelled examples."""
     settings = build_runtime_settings(
@@ -90,6 +96,8 @@ def run_judge_calibration_suite(
         judge_model=model_name,
         llm_model=model_name if provider_mode != "openrouter" else None,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     judge = create_judge(settings, model_override=model_name)
     report = run_calibration(

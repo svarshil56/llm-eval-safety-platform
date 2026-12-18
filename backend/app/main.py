@@ -23,6 +23,11 @@ from backend.app.api.routes.datasets import router as datasets_router  # noqa: E
 from backend.app.api.routes.evaluations import router as evaluations_router  # noqa: E402
 from backend.app.api.routes.experiments import router as experiments_router  # noqa: E402
 from backend.app.api.routes.health import router as health_router  # noqa: E402
+from backend.app.api.routes.playground import router as playground_router  # noqa: E402
+from backend.app.api.routes.providers import (  # noqa: E402
+    legacy_models_router,
+    router as providers_router,
+)
 from backend.app.api.routes.reports import router as reports_router  # noqa: E402
 from backend.app.api.routes.safety import router as safety_router  # noqa: E402
 from backend.app.schemas import ErrorResponse  # noqa: E402
@@ -87,6 +92,9 @@ def create_app() -> FastAPI:
 
     _register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(providers_router)
+    app.include_router(legacy_models_router)
+    app.include_router(playground_router)
     app.include_router(datasets_router)
     app.include_router(evaluations_router)
     app.include_router(safety_router)

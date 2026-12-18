@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from app.config import DEFAULT_REPORTS_DIR
-from app.services import (
+from backend.app.config import DEFAULT_REPORTS_DIR
+from backend.app.services import (
     export_reports_for_run,
     list_stored_reports,
     read_report_content,
@@ -36,7 +38,12 @@ def list_reports(
     reports = list_stored_reports(
         run_id=run_id, report_type=report_type, limit=limit, db_path=db_path
     )
-    return {"reports": [r.model_dump(mode="json") for r in reports]}
+    items = []
+    for r in reports:
+        data = r.model_dump(mode="json")
+        data["file_exists"] = bool(r.file_path and Path(r.file_path).exists())
+        items.append(data)
+    return {"reports": items}
 
 
 @router.post("/export", status_code=201)

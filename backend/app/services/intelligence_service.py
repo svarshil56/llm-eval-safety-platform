@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from app.config import build_runtime_settings, get_storage_service
+from backend.app.config import build_runtime_settings, get_storage_service
 from eval_platform.datasets import load_dataset
 from eval_platform.evaluation.runner import DefaultEvalApplication
 from eval_platform.intelligence import (
@@ -72,6 +72,8 @@ def analyze_failures_service(
     provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
     judge_model_name: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> FailureAnalysisReport:
     """Classify and group failures across persisted runs with optional judge hypotheses."""
     storage = get_storage_service(db_path=db_path)
@@ -81,6 +83,8 @@ def analyze_failures_service(
             provider_mode=provider_mode,
             judge_model=judge_model_name,
             db_path=db_path,
+            openrouter_api_key=openrouter_api_key,
+            llm_api_key=llm_api_key,
         )
         judge = create_judge(settings, model_override=judge_model_name)
     return analyze_failures(storage, run_ids=run_ids or None, judge=judge)
@@ -118,12 +122,16 @@ def run_metamorphic_service(
     persist: bool = True,
     experiment_id: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[MetamorphicReport, StoredMetamorphicRun | None]:
     """Execute metamorphic robustness testing across dataset subsets and optionally persist."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     dataset = load_dataset(dataset_path)
     app = DefaultEvalApplication.from_settings(settings)
@@ -198,12 +206,16 @@ def run_multiturn_safety_service(
     persist: bool = True,
     experiment_id: str | None = None,
     db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
 ) -> tuple[MultiTurnSafetyReport, StoredMultiTurnSafetyRun | None]:
     """Run conversational multi-turn adversarial scenarios and optionally persist to SQLite."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
         db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
     )
     runner = MultiTurnSafetyRunner.from_settings(
         settings,

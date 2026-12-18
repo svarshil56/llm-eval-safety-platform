@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 
-from app.config import DATASETS_DIR
+from backend.app.config import DATASETS_DIR
 from backend.app.schemas import (
     DatasetListResponse,
     DatasetPreviewResponse,
@@ -185,6 +185,32 @@ def preview_dataset(
     path = resolve_dataset_path(dataset_name)
     summary, records = _inspect_dataset(path, preview_limit=limit)
     return DatasetPreviewResponse(summary=summary, records=records)
+
+
+_PROTECTED_CORE_DATASETS = frozenset(
+    {
+        "sample_eval.jsonl",
+        "phase5_eval.jsonl",
+        "sample_rag_eval.jsonl",
+        "judge_calibration.jsonl",
+        "confidence_calibration.jsonl",
+        "safety_adversarial.jsonl",
+        "safety_multiturn.jsonl",
+    }
+)
+
+
+@router.delete("/{dataset_name}")
+def delete_dataset(dataset_name: str):
+    """Safely delete a user-uploaded dataset while protecting built-in benchmark datasets."""
+    path = resolve_dataset_path(dataset_name)
+    if path.name in _PROTECTED_CORE_DATASETS:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Built-in benchmark dataset '{path.name}' cannot be deleted.",
+        )
+    path.unlink()
+    return {"deleted": True, "name": path.name}
 
 
 @router.post("", response_model=DatasetPreviewResponse, status_code=201)

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from app.services import (
+from backend.app.services import (
     analyze_failures_service,
     compare_runs_by_id,
     create_tracked_experiment,
@@ -20,16 +20,20 @@ from app.services import (
     load_overview_metrics,
     run_confidence_dataset_service,
     run_confidence_for_run_service,
+    run_dataset_evaluation,
     run_metamorphic_service,
     run_regression_service,
     update_failure_review_service,
 )
+from backend.app.api.dependencies import get_api_storage
 from backend.app.api.routes.datasets import resolve_dataset_path
+from backend.app.api.routes.evaluations import _extract_keys
 from backend.app.schemas import (
     CompareRunsRequest,
     ExperimentCreateRequest,
     FailureReviewRequest,
     MetamorphicRunRequest,
+    MultiModelBenchmarkRequest,
 )
 from eval_platform.intelligence import FailureCategory, ReviewStatus
 from eval_platform.storage import RecordNotFoundError, RunStatus
@@ -51,6 +55,32 @@ def get_experiments(
     """List tracked experiment configurations."""
     items = list_tracked_experiments(limit=limit, db_path=db_path)
     return {"experiments": [e.model_dump(mode="json") for e in items]}
+
+
+@router.get("/experiments/{experiment_id}")
+def get_experiment_detail(
+    experiment_id: str, db_path: str | None = Query(default=None)
+):
+    """Fetch one experiment alongside all associated evaluation and safety runs."""
+    storage = get_api_storage(db_path=db_path)
+    exp = storage.experiments.get(experiment_id)
+    associated_eval = []
+    associated_safety = []
+    for rid in exp.run_ids:
+        try:
+            associated_eval.append(storage.runs.get_run(rid).model_dump(mode="json"))
+        except RecordNotFoundError:
+            try:
+                associated_safety.append(
+                    storage.safety_runs.get_safety_run(rid).model_dump(mode="json")
+                )
+            except RecordNotFoundError:
+                pass
+    return {
+        "experiment": exp.model_dump(mode="json"),
+        "evaluation_runs": associated_eval,
+        "safety_runs": associated_safety,
+    }
 
 
 @router.post("/experiments", status_code=201)
@@ -171,8 +201,89 @@ def compare_runs(payload: CompareRunsRequest, db_path: str | None = Query(defaul
     }
 
 
+@router.post("/compare/models")
+def compare_multiple_models(
+    payload: MultiModelBenchmarkRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
+):
+    """Run one dataset against 2-4 model targets and summarize quality/latency/cost trade-offs."""
+    ds_path = resolve_dataset_path(payload.dataset_name)
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
+    effective_judge = (payload.judge_model_name or "").strip() or sess_judge
+
+    entries: list[dict[str, Any]] = []
+    for target in payload.targets:
+        summary, stored = run_dataset_evaluation(
+            ds_path,
+            provider_mode=target.provider_mode,
+            model_name=target.model_name,
+            run_judge=payload.run_judge,
+            judge_model_name=effective_judge if payload.run_judge else None,
+            persist=payload.persist,
+            run_name=target.label or f"compare-{target.model_name or target.provider_mode}",
+            db_path=db_path,
+            openrouter_api_key=or_key,
+            llm_api_key=oai_key,
+        )
+        pass_rate = summary.passed_cases / summary.total_cases if summary.total_cases else None
+        judge_scores = (
+            stored.aggregate_metrics.get("judge_scores") if stored else None
+        )
+        entries.append(
+            {
+                "label": target.label or f"{summary.provider}:{summary.model}",
+                "run_id": summary.run_id,
+                "provider": summary.provider,
+                "model": summary.model,
+                "is_mock": summary.provider == "mock",
+                "judge_model": (
+                    stored.aggregate_metrics.get("judge_model") if stored else None
+                ),
+                "total_cases": summary.total_cases,
+                "passed_cases": summary.passed_cases,
+                "failed_cases": summary.failed_cases,
+                "pass_rate": pass_rate,
+                "average_score": summary.average_score,
+                "average_latency_ms": summary.average_latency_ms,
+                "total_tokens": summary.total_tokens,
+                "total_cost_usd": summary.total_cost_usd,
+                "judge_scores": judge_scores,
+            }
+        )
+
+    tradeoff_notes: list[str] = []
+    valid_pass = [e for e in entries if e["pass_rate"] is not None]
+    if valid_pass:
+        best_acc = max(valid_pass, key=lambda e: float(e["pass_rate"]))
+        fastest = min(entries, key=lambda e: float(e["average_latency_ms"]))
+        tradeoff_notes.append(
+            f"Highest pass rate on {payload.dataset_name}: {best_acc['label']} ({best_acc['pass_rate'] * 100:.1f}%)."
+        )
+        tradeoff_notes.append(
+            f"Lowest average latency: {fastest['label']} ({fastest['average_latency_ms']:.2f} ms)."
+        )
+    tradeoff_notes.append(
+        "Model choice depends on your dataset, latency budget, safety posture, and available cost telemetry—no single universal winner is declared."
+    )
+
+    pairwise_comparison = None
+    if payload.persist and len(entries) >= 2:
+        pairwise_comparison = compare_runs_by_id(
+            entries[0]["run_id"], entries[1]["run_id"], db_path=db_path
+        ).model_dump(mode="json")
+
+    return {
+        "dataset_name": payload.dataset_name,
+        "entries": entries,
+        "tradeoff_notes": tradeoff_notes,
+        "pairwise_comparison": pairwise_comparison,
+    }
+
+
 @router.get("/intelligence/failures")
 def get_failure_analysis(
+    request: Request,
     run_id: str | None = Query(default=None),
     use_judge: bool = Query(default=False),
     provider_mode: Literal["mock", "openrouter", "openai_compatible"] = Query(default="mock"),
@@ -180,13 +291,16 @@ def get_failure_analysis(
     db_path: str | None = Query(default=None),
 ):
     """Classify and group observed failures across persisted evaluation runs."""
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
     run_ids = [run_id] if run_id and run_id.strip() else None
     report = analyze_failures_service(
         run_ids=run_ids,
         use_judge=use_judge,
         provider_mode=provider_mode,
-        judge_model_name=judge_model_name,
+        judge_model_name=judge_model_name or (sess_judge if provider_mode != "mock" else None),
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return report.model_dump(mode="json")
 
@@ -221,19 +335,24 @@ def submit_failure_review(
 
 @router.post("/intelligence/metamorphic")
 def run_metamorphic(
-    payload: MetamorphicRunRequest, db_path: str | None = Query(default=None)
+    payload: MetamorphicRunRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
 ):
     """Run metamorphic robustness perturbations with optional judge entailment."""
+    or_key, oai_key, sess_gen, _ = _extract_keys(request)
     ds_path = resolve_dataset_path(payload.dataset_name)
     report, stored = run_metamorphic_service(
         ds_path,
         max_cases=payload.max_cases,
         provider_mode=payload.provider_mode,
-        model_name=payload.model_name,
+        model_name=(payload.model_name or "").strip() or (sess_gen if payload.provider_mode != "mock" else None),
         use_judge=payload.use_judge,
         persist=payload.persist,
         experiment_id=payload.experiment_id,
         db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
     )
     return {
         "report": report.model_dump(mode="json"),
