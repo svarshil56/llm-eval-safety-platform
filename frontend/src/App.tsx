@@ -9,6 +9,10 @@ import { AboutPage } from "@/pages/AboutPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { EvaluatePage } from "@/pages/EvaluatePage";
 import { SafetyPage } from "@/pages/SafetyPage";
+import { ComparePage } from "@/pages/ComparePage";
+import { DatasetsPage } from "@/pages/DatasetsPage";
+import { ExperimentsPage } from "@/pages/ExperimentsPage";
+import { ReportsPage } from "@/pages/ReportsPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,10 +45,10 @@ export function AppRoutes() {
         <Route path="overview" element={<OverviewPage />} />
         <Route path="evaluate" element={<EvaluatePage />} />
         <Route path="safety" element={<SafetyPage />} />
-        <Route path="compare" element={<StagePlaceholder title="Compare" />} />
-        <Route path="datasets" element={<StagePlaceholder title="Datasets" />} />
-        <Route path="experiments" element={<StagePlaceholder title="Experiments" />} />
-        <Route path="reports" element={<StagePlaceholder title="Reports" />} />
+        <Route path="compare" element={<ComparePage />} />
+        <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="experiments" element={<ExperimentsPage />} />
+        <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<StagePlaceholder title="Settings" />} />
       </Route>
 
