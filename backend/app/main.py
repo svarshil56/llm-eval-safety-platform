@@ -19,7 +19,12 @@ for _candidate in (str(ROOT_DIR), str(SRC_DIR)):
         sys.path.insert(0, _candidate)
 
 from backend.app.api.dependencies import get_api_settings, get_api_storage  # noqa: E402
+from backend.app.api.routes.datasets import router as datasets_router  # noqa: E402
+from backend.app.api.routes.evaluations import router as evaluations_router  # noqa: E402
+from backend.app.api.routes.experiments import router as experiments_router  # noqa: E402
 from backend.app.api.routes.health import router as health_router  # noqa: E402
+from backend.app.api.routes.reports import router as reports_router  # noqa: E402
+from backend.app.api.routes.safety import router as safety_router  # noqa: E402
 from backend.app.schemas import ErrorResponse  # noqa: E402
 from eval_platform.datasets import DatasetValidationError  # noqa: E402
 from eval_platform.providers import (  # noqa: E402
@@ -82,6 +87,11 @@ def create_app() -> FastAPI:
 
     _register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(datasets_router)
+    app.include_router(evaluations_router)
+    app.include_router(safety_router)
+    app.include_router(experiments_router)
+    app.include_router(reports_router)
     return app
 
 

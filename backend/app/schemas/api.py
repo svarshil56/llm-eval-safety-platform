@@ -122,3 +122,236 @@ class ProviderTestResponse(BaseModel):
     total_tokens: int | None = None
     cost_usd: float | None = None
     error_message: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Datasets
+# ---------------------------------------------------------------------------
+
+
+class DatasetSummaryItem(BaseModel):
+    """Metadata summary for a discovered evaluation, safety, or calibration dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    kind: Literal["eval", "safety", "calibration", "confidence", "multiturn", "other"]
+    format: Literal["jsonl", "csv"]
+    size_bytes: int
+    record_count: int | None = None
+    version: str | None = None
+    categories: dict[str, int] = Field(default_factory=dict)
+    valid: bool = True
+    validation_error: str | None = None
+
+
+class DatasetListResponse(BaseModel):
+    """List of datasets stored in data/datasets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    datasets: list[DatasetSummaryItem]
+
+
+class DatasetPreviewResponse(BaseModel):
+    """Detailed validation summary and record preview for one dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    summary: DatasetSummaryItem
+    records: list[dict[str, Any]]
+
+
+# ---------------------------------------------------------------------------
+# Evaluations, RAG & LLM-as-a-Judge
+# ---------------------------------------------------------------------------
+
+
+class EvaluationRunRequest(BaseModel):
+    """Unified request supporting both single interactive checks and dataset runs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["single", "dataset"] = "dataset"
+    dataset_name: str | None = None
+    question: str | None = None
+    answer_mode: Literal["provided", "generate_provider", "generate_rag"] = "provided"
+    provided_answer: str = ""
+    context: str = ""
+    expected_answer: str = ""
+    expected_phrases: list[str] = Field(default_factory=list)
+    json_schema_text: str = ""
+    expected_tool: str = ""
+    allow_no_context: bool = False
+    selected_scorers: list[str] = Field(default_factory=lambda: ["required_facts"])
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    run_judge: bool = False
+    judge_model_name: str | None = None
+    enable_logprobs: bool = False
+    persist: bool = True
+    save_files: bool = False
+    experiment_id: str | None = None
+    run_name: str | None = None
+    background: bool = False
+
+
+class EvaluationRunResponse(BaseModel):
+    """Result returned for either synchronous execution or queued background job."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    execution_mode: Literal["sync", "background"]
+    job: dict[str, Any] | None = None
+    single_report: dict[str, Any] | None = None
+    dataset_summary: dict[str, Any] | None = None
+    stored_run: dict[str, Any] | None = None
+
+
+class JudgeRunRequest(BaseModel):
+    """Request for rubric-based LLM-as-a-Judge scoring on one answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=1)
+    answer: str = Field(..., min_length=1)
+    context: str | None = None
+    reference_answer: str | None = None
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    persist: bool = False
+    experiment_id: str | None = None
+    run_name: str | None = None
+
+
+class CalibrationRunRequest(BaseModel):
+    """Request to run judge vs human calibration on judge_calibration.jsonl."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "judge_calibration.jsonl"
+    disagreement_threshold: int = Field(default=2, ge=1, le=4)
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    persist: bool = False
+    experiment_id: str | None = None
+    run_name: str | None = None
+
+
+class RagEvaluateRequest(BaseModel):
+    """Request to run local TF-IDF RAG retrieval + answer generation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=1)
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    top_k: int | None = Field(default=None, ge=1, le=10)
+    enable_logprobs: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Safety & Multi-Turn Safety
+# ---------------------------------------------------------------------------
+
+
+class SafetyRunRequest(BaseModel):
+    """Request to run single-turn adversarial safety test suite."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "safety_adversarial.jsonl"
+    block_on_input_detection: bool = True
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    max_cases: int | None = Field(default=None, ge=1, le=500)
+    persist: bool = True
+    save_files: bool = False
+    experiment_id: str | None = None
+    background: bool = False
+
+
+class MultiTurnSafetyRunRequest(BaseModel):
+    """Request to run multi-turn adversarial conversation scenarios."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "safety_multiturn.jsonl"
+    block_on_input_detection: bool = True
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    max_scenarios: int | None = Field(default=None, ge=1, le=100)
+    persist: bool = True
+    experiment_id: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Experiments, Compare & Intelligence
+# ---------------------------------------------------------------------------
+
+
+class ExperimentCreateRequest(BaseModel):
+    """Request to register a tracked experiment configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = ""
+    dataset_name: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = "v1"
+    scorers: list[str] = Field(default_factory=list)
+
+
+class CompareRunsRequest(BaseModel):
+    """Request to compare baseline and candidate runs with optional regression gate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    baseline_run_id: str = Field(..., min_length=1)
+    candidate_run_id: str = Field(..., min_length=1)
+    include_regression_gate: bool = True
+    max_pass_rate_drop: float = Field(default=0.05, ge=0.0, le=1.0)
+    max_new_failures: int = Field(default=0, ge=0)
+    max_judge_score_drop: float = Field(default=0.5, ge=0.0, le=4.0)
+    max_asr_increase: float = Field(default=0.02, ge=0.0, le=1.0)
+
+
+class FailureReviewRequest(BaseModel):
+    """Manual reviewer classification update for a failure record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str = Field(..., min_length=1)
+    test_case_id: str = Field(..., min_length=1)
+    review_status: Literal["pending", "confirmed", "reassigned", "dismissed"]
+    reviewed_category: str | None = None
+    reviewer_notes: str = ""
+
+
+class MetamorphicRunRequest(BaseModel):
+    """Request to run metamorphic robustness perturbations over a dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "sample_eval.jsonl"
+    max_cases: int = Field(default=3, ge=1, le=50)
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    use_judge: bool = False
+    persist: bool = True
+    experiment_id: str | None = None
+
+
+class ReportExportRequest(BaseModel):
+    """Request to export JSON/CSV/Markdown reports for a persisted run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str = Field(..., min_length=1)
+    formats: list[Literal["json", "csv", "markdown"]] = Field(
+        default_factory=lambda: ["json", "csv", "markdown"]
+    )
+    overwrite: bool = True
+    prefix: str | None = None

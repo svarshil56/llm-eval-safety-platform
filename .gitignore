@@ -30,3 +30,9 @@ artifacts/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Frontend Node / Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
