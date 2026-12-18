@@ -554,3 +554,46 @@ python -m eval_platform.intelligence confidence --run-id <RUN_1>
 # Multi-turn adversarial safety suite with SQLite persistence
 python -m eval_platform.intelligence multiturn --dataset data/datasets/safety_multiturn.jsonl --persist
 ```
+
+---
+
+## AI Eval Studio — React + FastAPI Web Platform
+
+**Tagline:** *Test your AI. Measure its quality. Discover its weaknesses.*
+
+The platform now provides a modern **React + TypeScript + Tailwind CSS + Recharts** web application (`frontend/`) served over a typed **FastAPI REST backend** (`backend/app/`) wrapping the existing Python evaluation, judge, RAG, safety, metrics, intelligence, and SQLite modules. The existing Streamlit UI (`app/main.py`) remains preserved and tested.
+
+### Architecture & Security Guarantees
+- **Backend API Layer (`backend/app/`):** FastAPI application exposing `/api/health`, `/api/settings`, `/api/models`, `/api/providers/test`, `/api/dashboard/summary`, `/api/datasets`, `/api/evaluations/run` (+ background job polling via `/api/jobs/{job_id}`), `/api/rag/evaluate`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments`, `/api/runs`, `/api/compare`, `/api/intelligence/*`, and `/api/reports/*`.
+- **Single Source of Truth:** Zero evaluation logic or SQLite tables are duplicated in JavaScript or `backend/app/`. All routes delegate cleanly to `src/eval_platform/` and `app/services/`.
+- **Backend-Only Secrets:** `OPENROUTER_API_KEY` and `LLM_API_KEY` remain strictly in `.env` on the Python backend and are never exposed in API responses, Vite env variables (`VITE_*`), or `localStorage`.
+- **Two User Modes:**
+  - **Beginner Mode (default):** Plain-English explanations, guided presets, and clear pass/fail verdicts without raw JSON clutter.
+  - **Advanced Mode:** Full scorer payloads, latency/token/cost telemetry, human calibration metrics, regression thresholds, and failure taxonomy review controls.
+
+### Running AI Eval Studio (FastAPI + React)
+
+```powershell
+# 1. Install FastAPI extras (if not already installed)
+.\.venv\Scripts\python.exe -m pip install -e ".[api,dev]"
+
+# 2. Start the FastAPI backend (port 8000)
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8000
+
+# 3. In a second terminal, install & start the React frontend (port 5173)
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser. Vite proxies `/api/*` requests directly to FastAPI on `http://127.0.0.1:8000`.
+
+### Frontend Tests & Production Build
+
+```powershell
+cd frontend
+npm test
+npm run build
+```
+
+See [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the complete repository audit and endpoint-to-route mapping.

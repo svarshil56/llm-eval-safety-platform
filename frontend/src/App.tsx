@@ -13,6 +13,7 @@ import { ComparePage } from "@/pages/ComparePage";
 import { DatasetsPage } from "@/pages/DatasetsPage";
 import { ExperimentsPage } from "@/pages/ExperimentsPage";
 import { ReportsPage } from "@/pages/ReportsPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,15 +23,6 @@ const queryClient = new QueryClient({
     },
   },
 });
-
-function StagePlaceholder({ title }: { title: string }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-card">
-      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-500">Scheduled for upcoming migration stage.</p>
-    </div>
-  );
-}
 
 export function AppRoutes() {
   return (
@@ -49,7 +41,7 @@ export function AppRoutes() {
         <Route path="datasets" element={<DatasetsPage />} />
         <Route path="experiments" element={<ExperimentsPage />} />
         <Route path="reports" element={<ReportsPage />} />
-        <Route path="settings" element={<StagePlaceholder title="Settings" />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
