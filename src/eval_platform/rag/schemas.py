@@ -74,6 +74,8 @@ class RAGResponse(BaseModel):
     retrieved_snippets: list[str] = Field(default_factory=list)
     retrieval_scores: list[float] = Field(default_factory=list)
     retrieved_chunks: list[RetrievedChunk] = Field(default_factory=list)
+    retriever_type: str = "tfidf"
+    retriever_backend: str = "tfidf_cosine"
     provider: str
     model: str
     prompt_version: str

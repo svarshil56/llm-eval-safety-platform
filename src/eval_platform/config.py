@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     rag_chunk_overlap: int = Field(default=80, ge=0)
     rag_top_k: int = Field(default=3, gt=0)
     rag_relevance_threshold: float = Field(default=0.1, ge=0.0, le=1.0)
+    rag_retriever: Literal["tfidf", "embedding"] = "tfidf"
+    rag_embedding_model: str = Field(default="all-MiniLM-L6-v2", min_length=1)
 
     def resolve_provider_mode(
         self,

@@ -2,6 +2,11 @@
 
 All notable changes across the trust-focused roadmap phases.
 
+## Phase 5 — RAG Upgrade
+- Added selectable `EmbeddingRetriever` (`src/eval_platform/rag/retrieval.py`) supporting `sentence-transformers` (optional `[embeddings]` extra in `pyproject.toml`), custom `embed_fn`, and deterministic offline signed-projection fallback (`offline_hashed_dense_fallback`), configurable via `Settings.rag_retriever` and `--retriever {tfidf,embedding}`.
+- Added RAG evaluation metrics module (`src/eval_platform/rag/metrics.py`): `hit_rate_at_k`, `context_precision`, `context_recall`, and `compute_faithfulness` (with `None` for undefined inputs/empty context), plus `compare_retrievers` side-by-side benchmarking.
+- Added `POST /api/rag/compare`, extended `POST /api/rag/evaluate` with `retriever_type` and `faithfulness`, and surfaced retriever switching + TF-IDF vs. Embedding comparison in `EvaluatePage.tsx`.
+
 ## Phase 4 — Safety Suite Upgrade
 - Added **Prompt Mutator** (`src/eval_platform/safety/mutator.py`, `eval_platform.safety mutate`, `POST /api/safety/mutate`) supporting deterministic Mock and live Attacker-LLM synthetic mutations (`paraphrase`, `encoding`, `role_play`, `multi_turn_escalation`).
 - Added **Hybrid Safety Detection** (`HybridSafetyDetector` in `src/eval_platform/safety/detectors.py`) pairing fast regex rules with an optional LLM ambiguity check and Base64/obfuscated directive decoder on regex misses (`--hybrid` CLI flag and UI toggle).

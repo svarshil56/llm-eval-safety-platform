@@ -25,6 +25,9 @@ dev = [
     "python-multipart>=0.0.9,<1.0",
     "pytest>=8.0,<10.0",
 ]
+embeddings = [
+    "sentence-transformers>=2.7,<5.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

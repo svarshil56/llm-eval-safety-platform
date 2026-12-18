@@ -28,12 +28,13 @@ from backend.app.schemas import (
     JudgeBiasRequest,
     JudgeRunRequest,
     PairwiseJudgeRequest,
+    RagCompareRequest,
     RagEvaluateRequest,
     RepeatedEvalRequest,
 )
 from eval_platform.evaluation import EvaluationRunner, run_repeated_evaluation
 from eval_platform.judge import JudgeInput, JudgeResult, create_judge
-from eval_platform.rag import RAGService
+from eval_platform.rag import RAGService, compare_retrievers, compute_faithfulness
 
 router = APIRouter(prefix="/api", tags=["evaluation-rag-judge"])
 
@@ -352,7 +353,7 @@ def run_ensemble_judgment(
 
 @router.post("/rag/evaluate")
 def evaluate_rag(payload: RagEvaluateRequest, request: Request):
-    """Run local TF-IDF retrieval, grounded answer generation, and optional independent judge."""
+    """Run local RAG retrieval (TF-IDF or embedding), grounded generation, and faithfulness scoring."""
     ctx = resolve_session_context(request)
     settings = build_override_settings(
         provider_mode=payload.provider_mode,
@@ -360,7 +361,7 @@ def evaluate_rag(payload: RagEvaluateRequest, request: Request):
         judge_model=payload.judge_model_name,
         session_ctx=ctx,
     )
-    service = RAGService.from_settings(settings)
+    service = RAGService.from_settings(settings, retriever_type=payload.retriever_type)
     resp = service.answer(payload.question, top_k=payload.top_k)
     data = resp.model_dump(mode="json")
 
@@ -369,10 +370,11 @@ def evaluate_rag(payload: RagEvaluateRequest, request: Request):
         failure_attribution = "retrieval_miss_or_out_of_scope"
 
     judge_outcome_payload = None
+    active_judge = None
     if payload.run_judge:
-        judge = create_judge(settings, model_override=payload.judge_model_name)
+        active_judge = create_judge(settings, model_override=payload.judge_model_name)
         joined_ctx = "\n\n".join(resp.retrieved_snippets) if resp.retrieved_snippets else None
-        jo = judge.evaluate(
+        jo = active_judge.evaluate(
             JudgeInput(
                 question=payload.question,
                 answer=resp.answer,
@@ -387,6 +389,40 @@ def evaluate_rag(payload: RagEvaluateRequest, request: Request):
         ):
             failure_attribution = "generation_ungrounded"
 
+    faithfulness, faithfulness_method = compute_faithfulness(
+        resp.answer,
+        resp.retrieved_snippets,
+        question=payload.question,
+        judge=active_judge,
+    )
     data["judge_outcome"] = judge_outcome_payload
     data["failure_attribution"] = failure_attribution
+    data["faithfulness"] = faithfulness
+    data["faithfulness_method"] = faithfulness_method
     return data
+
+
+@router.post("/rag/compare")
+def compare_rag_retrievers(payload: RagCompareRequest, request: Request):
+    """Compare TF-IDF and Embedding retrievers side by side on a query or dataset."""
+    ctx = resolve_session_context(request)
+    settings = build_override_settings(
+        provider_mode=payload.provider_mode,
+        llm_model=payload.model_name,
+        judge_model=payload.judge_model_name,
+        session_ctx=ctx,
+    )
+    ds_path = (
+        None
+        if (payload.question and payload.question.strip())
+        else resolve_dataset_path(payload.dataset_name or "sample_rag_eval.jsonl")
+    )
+    comparison = compare_retrievers(
+        question=payload.question,
+        dataset_path=ds_path,
+        settings=settings,
+        top_k=payload.top_k,
+        run_judge=payload.run_judge,
+        judge_model_name=payload.judge_model_name,
+    )
+    return {"comparison": comparison.model_dump(mode="json")}

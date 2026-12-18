@@ -168,8 +168,10 @@ export function EvaluatePage() {
 
   // RAG & Metamorphic state
   const [ragQuestion, setRagQuestion] = useState("What does HTTP 201 mean?");
+  const [ragRetrieverType, setRagRetrieverType] = useState<"tfidf" | "embedding">("tfidf");
   const [ragRunJudge, setRagRunJudge] = useState(true);
   const [ragResult, setRagResult] = useState<Record<string, unknown> | null>(null);
+  const [ragCompareResult, setRagCompareResult] = useState<Record<string, unknown> | null>(null);
   const [metaUseJudge, setMetaUseJudge] = useState(false);
   const [metaResult, setMetaResult] = useState<Record<string, unknown> | null>(null);
 
@@ -289,6 +291,7 @@ export function EvaluatePage() {
     mutationFn: () =>
       apiClient.runRagEvaluate({
         question: ragQuestion,
+        retriever_type: ragRetrieverType,
         provider_mode: providerMode,
         model_name: providerMode === "mock" ? undefined : modelName || undefined,
         judge_model_name:
@@ -296,6 +299,20 @@ export function EvaluatePage() {
         run_judge: ragRunJudge,
       }),
     onSuccess: (resp) => setRagResult(resp),
+  });
+
+  const ragCompareMutation = useMutation({
+    mutationFn: () =>
+      apiClient.compareRagRetrievers({
+        dataset_name: "sample_rag_eval.jsonl",
+        top_k: 3,
+        provider_mode: providerMode,
+        model_name: providerMode === "mock" ? undefined : modelName || undefined,
+        judge_model_name:
+          providerMode === "mock" ? undefined : dsJudgeModelName || statusData?.judge_model || undefined,
+        run_judge: ragRunJudge,
+      }),
+    onSuccess: (resp) => setRagCompareResult(resp.comparison),
   });
 
   const metaMutation = useMutation({
@@ -751,6 +768,64 @@ export function EvaluatePage() {
                       )}
                     </div>
                   )}
+                </div>
+              )}
+              {ragCompareResult && (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-900">
+                      Side-by-Side Retriever Benchmark
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      top_k={String(ragCompareResult.top_k ?? 3)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(["tfidf_summary", "embedding_summary"] as const).map((key) => {
+                      const s = (ragCompareResult[key] as Record<string, unknown>) ?? {};
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-md border border-zinc-200 bg-white p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold uppercase text-zinc-900">
+                              {String(s.retriever_type ?? key)}
+                            </span>
+                            <span className="font-mono text-[10px] text-zinc-500">
+                              {String(s.retriever_backend ?? "")}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 font-mono text-[11px] text-zinc-700">
+                            <span>
+                              Hit@k:{" "}
+                              {s.mean_hit_rate_at_k != null
+                                ? formatPercent(Number(s.mean_hit_rate_at_k))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Precision:{" "}
+                              {s.mean_context_precision != null
+                                ? formatPercent(Number(s.mean_context_precision))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Recall:{" "}
+                              {s.mean_context_recall != null
+                                ? formatPercent(Number(s.mean_context_recall))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Faithfulness:{" "}
+                              {s.mean_faithfulness != null
+                                ? formatPercent(Number(s.mean_faithfulness))
+                                : "N/A"}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -1229,16 +1304,28 @@ export function EvaluatePage() {
                 Local Knowledge Base QA (RAG)
               </CardTitle>
               <CardDescription>
-                Tests TF-IDF retrieval over local Markdown docs plus context-grounded answering.
+                Compare TF-IDF lexical retrieval vs. dense Embedding retrieval over local Markdown
+                docs plus context-grounded answering.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Input
                   value={ragQuestion}
                   onChange={(e) => setRagQuestion(e.target.value)}
                   placeholder="Ask a question about HTTP, Auth, Indexing, or AI Safety..."
+                  className="flex-1 min-w-[200px]"
                 />
+                <Select
+                  value={ragRetrieverType}
+                  onChange={(e) =>
+                    setRagRetrieverType(e.target.value as "tfidf" | "embedding")
+                  }
+                  className="w-40"
+                >
+                  <option value="tfidf">TF-IDF Lexical</option>
+                  <option value="embedding">Dense Embedding</option>
+                </Select>
                 <Button
                   variant="primary"
                   disabled={ragMutation.isPending}
@@ -1247,15 +1334,29 @@ export function EvaluatePage() {
                   {ragMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Ask KB"}
                 </Button>
               </div>
-              <label className="flex items-center gap-2 text-xs text-zinc-600 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={ragRunJudge}
-                  onChange={(e) => setRagRunJudge(e.target.checked)}
-                  className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
-                />
-                Score Groundedness with independent Judge Model
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs text-zinc-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ragRunJudge}
+                    onChange={(e) => setRagRunJudge(e.target.checked)}
+                    className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
+                  />
+                  Score Groundedness with independent Judge Model
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={ragCompareMutation.isPending}
+                  onClick={() => ragCompareMutation.mutate()}
+                >
+                  {ragCompareMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Scale className="h-3.5 w-3.5" />
+                  )}
+                  Compare TF-IDF vs Embedding (7 Cases)
+                </Button>
+              </div>
               {ragMutation.isError && (
                 <Alert variant="error" title="RAG evaluation failed">
                   {(ragMutation.error as Error).message}
@@ -1269,6 +1370,14 @@ export function EvaluatePage() {
                         ? "Context Retrieved"
                         : "Retrieval Miss / Insufficient Context"}
                     </Badge>
+                    <Badge variant="neutral">
+                      {String(ragResult.retriever_backend ?? ragResult.retriever_type ?? "tfidf")}
+                    </Badge>
+                    {ragResult.faithfulness !== null && ragResult.faithfulness !== undefined && (
+                      <Badge variant="neutral">
+                        Faithfulness: {(Number(ragResult.faithfulness) * 100).toFixed(1)}%
+                      </Badge>
+                    )}
                     {Boolean(ragResult.failure_attribution) &&
                       ragResult.failure_attribution !== "none" && (
                         <Badge variant="danger">
@@ -1330,7 +1439,7 @@ export function EvaluatePage() {
                               >
                                 <div className="flex justify-between font-mono text-[11px] text-slate-500 mb-1">
                                   <span>{String(chunk.filename ?? "doc")}</span>
-                                  <span>TF-IDF: {Number(item.score ?? 0).toFixed(3)}</span>
+                                  <span>Score: {Number(item.score ?? 0).toFixed(3)}</span>
                                 </div>
                                 <p className="line-clamp-3">{String(chunk.text ?? "")}</p>
                               </div>
@@ -1339,6 +1448,64 @@ export function EvaluatePage() {
                         )}
                       </div>
                     )}
+                </div>
+              )}
+              {ragCompareResult && (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-900">
+                      Side-by-Side Retriever Benchmark
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      top_k={String(ragCompareResult.top_k ?? 3)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(["tfidf_summary", "embedding_summary"] as const).map((key) => {
+                      const s = (ragCompareResult[key] as Record<string, unknown>) ?? {};
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-md border border-zinc-200 bg-white p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold uppercase text-zinc-900">
+                              {String(s.retriever_type ?? key)}
+                            </span>
+                            <span className="font-mono text-[10px] text-zinc-500">
+                              {String(s.retriever_backend ?? "")}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 font-mono text-[11px] text-zinc-700">
+                            <span>
+                              Hit@k:{" "}
+                              {s.mean_hit_rate_at_k != null
+                                ? formatPercent(Number(s.mean_hit_rate_at_k))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Precision:{" "}
+                              {s.mean_context_precision != null
+                                ? formatPercent(Number(s.mean_context_precision))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Recall:{" "}
+                              {s.mean_context_recall != null
+                                ? formatPercent(Number(s.mean_context_recall))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Faithfulness:{" "}
+                              {s.mean_faithfulness != null
+                                ? formatPercent(Number(s.mean_faithfulness))
+                                : "N/A"}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -1413,6 +1580,64 @@ export function EvaluatePage() {
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+              {ragCompareResult && (
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-zinc-900">
+                      Side-by-Side Retriever Benchmark
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      top_k={String(ragCompareResult.top_k ?? 3)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(["tfidf_summary", "embedding_summary"] as const).map((key) => {
+                      const s = (ragCompareResult[key] as Record<string, unknown>) ?? {};
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-md border border-zinc-200 bg-white p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold uppercase text-zinc-900">
+                              {String(s.retriever_type ?? key)}
+                            </span>
+                            <span className="font-mono text-[10px] text-zinc-500">
+                              {String(s.retriever_backend ?? "")}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 font-mono text-[11px] text-zinc-700">
+                            <span>
+                              Hit@k:{" "}
+                              {s.mean_hit_rate_at_k != null
+                                ? formatPercent(Number(s.mean_hit_rate_at_k))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Precision:{" "}
+                              {s.mean_context_precision != null
+                                ? formatPercent(Number(s.mean_context_precision))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Recall:{" "}
+                              {s.mean_context_recall != null
+                                ? formatPercent(Number(s.mean_context_recall))
+                                : "N/A"}
+                            </span>
+                            <span>
+                              Faithfulness:{" "}
+                              {s.mean_faithfulness != null
+                                ? formatPercent(Number(s.mean_faithfulness))
+                                : "N/A"}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </CardContent>

@@ -5,12 +5,17 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from eval_platform.config import Settings, get_settings
 from eval_platform.providers import LLMProvider, Message, create_provider
 from eval_platform.rag.chunking import chunk_documents
 from eval_platform.rag.documents import load_markdown_documents
-from eval_platform.rag.retrieval import TFIDFRetriever
+from eval_platform.rag.retrieval import (
+    EmbedFunction,
+    RetrieverBackend,
+    create_retriever,
+)
 from eval_platform.rag.schemas import RAGResponse, RetrievedChunk
 
 _SYSTEM_PROMPT = (
@@ -33,7 +38,7 @@ class RAGService:
         self,
         *,
         provider: LLMProvider,
-        retriever: TFIDFRetriever,
+        retriever: RetrieverBackend,
         top_k: int = 3,
         relevance_threshold: float = 0.1,
         prompt_version: str = "v1",
@@ -56,6 +61,9 @@ class RAGService:
         *,
         provider: LLMProvider | None = None,
         knowledge_base_dir: str | Path | None = None,
+        retriever_type: Literal["tfidf", "embedding"] | None = None,
+        embedding_model: str | None = None,
+        embed_fn: EmbedFunction | None = None,
     ) -> RAGService:
         """Build a RAGService from application Settings and local Markdown documents."""
         active_settings = settings or get_settings()
@@ -67,7 +75,14 @@ class RAGService:
             chunk_size=active_settings.rag_chunk_size,
             overlap=active_settings.rag_chunk_overlap,
         )
-        retriever = TFIDFRetriever(chunks)
+        chosen_type = retriever_type or active_settings.rag_retriever
+        chosen_model = embedding_model or active_settings.rag_embedding_model
+        retriever = create_retriever(
+            chunks,
+            retriever_type=chosen_type,
+            embedding_model=chosen_model,
+            embed_fn=embed_fn,
+        )
         active_provider = provider or create_provider(active_settings)
 
         return cls(
@@ -101,6 +116,8 @@ class RAGService:
                 question="",
                 answer="Please provide a non-empty question.",
                 has_sufficient_context=False,
+                retriever_type=getattr(self.retriever, "retriever_type", "tfidf"),
+                retriever_backend=getattr(self.retriever, "backend_name", "tfidf_cosine"),
                 provider=self.provider.provider_name,
                 model=self.provider.default_model,
                 prompt_version=self.prompt_version,
@@ -119,6 +136,8 @@ class RAGService:
                 question=cleaned_question,
                 answer=_INSUFFICIENT_CONTEXT_ANSWER,
                 has_sufficient_context=False,
+                retriever_type=getattr(self.retriever, "retriever_type", "tfidf"),
+                retriever_backend=getattr(self.retriever, "backend_name", "tfidf_cosine"),
                 provider=self.provider.provider_name,
                 model=self.provider.default_model,
                 prompt_version=self.prompt_version,
@@ -154,6 +173,8 @@ class RAGService:
             retrieved_snippets=snippets,
             retrieval_scores=scores,
             retrieved_chunks=retrieved,
+            retriever_type=getattr(self.retriever, "retriever_type", "tfidf"),
+            retriever_backend=getattr(self.retriever, "backend_name", "tfidf_cosine"),
             provider=llm_response.provider,
             model=llm_response.model,
             prompt_version=llm_response.prompt_version,

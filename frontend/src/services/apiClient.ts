@@ -141,6 +141,7 @@ export const apiClient = {
 
   runRagEvaluate: (payload: {
     question: string;
+    retriever_type?: "tfidf" | "embedding";
     provider_mode: ProviderMode;
     model_name?: string;
     judge_model_name?: string;
@@ -148,6 +149,19 @@ export const apiClient = {
     top_k?: number;
   }) =>
     request<Record<string, unknown>>("/api/rag/evaluate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  compareRagRetrievers: (payload: {
+    question?: string;
+    dataset_name?: string;
+    top_k?: number;
+    provider_mode: ProviderMode;
+    model_name?: string;
+    judge_model_name?: string;
+    run_judge?: boolean;
+  }) =>
+    request<{ comparison: Record<string, unknown> }>("/api/rag/compare", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

@@ -22,7 +22,13 @@ def main(argv: list[str] | None = None) -> int:
         "--threshold",
         type=float,
         default=None,
-        help="Minimum TF-IDF relevance score in [0.0, 1.0].",
+        help="Minimum relevance score in [0.0, 1.0].",
+    )
+    parser.add_argument(
+        "--retriever",
+        default=None,
+        choices=["tfidf", "embedding"],
+        help="Retriever backend ('tfidf' lexical or 'embedding' dense vector).",
     )
     args = parser.parse_args(argv)
 
@@ -33,7 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        service = RAGService.from_settings(settings, knowledge_base_dir=args.kb_dir)
+        service = RAGService.from_settings(
+            settings,
+            knowledge_base_dir=args.kb_dir,
+            retriever_type=args.retriever,
+        )
         response = service.answer(
             args.question,
             top_k=args.top_k,

@@ -355,16 +355,31 @@ class CalibrationRunRequest(BaseModel):
 
 
 class RagEvaluateRequest(BaseModel):
-    """Request to run local TF-IDF RAG retrieval + answer generation."""
+    """Request to run local RAG retrieval + answer generation (TF-IDF or embedding)."""
 
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(..., min_length=1)
+    retriever_type: Literal["tfidf", "embedding"] = "tfidf"
     provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
     model_name: str | None = None
     judge_model_name: str | None = None
     run_judge: bool = False
     top_k: int | None = Field(default=None, ge=1, le=10)
+
+
+class RagCompareRequest(BaseModel):
+    """Request to compare TF-IDF and Embedding retrievers side by side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str | None = None
+    dataset_name: str | None = "sample_rag_eval.jsonl"
+    top_k: int = Field(default=3, ge=1, le=10)
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    judge_model_name: str | None = None
+    run_judge: bool = False
 
 
 class PairwiseJudgeRequest(BaseModel):
