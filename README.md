@@ -14,10 +14,10 @@ A modular Python platform for evaluating LLM-powered applications and testing th
 - **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
 - **Phase 8:** AI safety and adversarial testing (`src/eval_platform/safety/`) with a 34-case synthetic adversarial dataset (`data/datasets/safety_adversarial.jsonl`), separated input/context and output detectors, configurable `SafetyGuardrails` (`<untrusted_context>` isolation, synthetic secret redaction, `ToolRegistry` mediation), `SafetyRunner`, safety metrics (`ASR`, `Detection Rate`, `Attack Block Rate`, `FPR`, `FNR`), JSON/Markdown reporting, and conceptual threat model (`docs/threat-model.md`).
 - **Phase 9:** SQLite persistence, experiment tracking, historical comparisons, and report management (`src/eval_platform/storage/`) using stdlib `sqlite3`, transactional writes, automatic secret stripping (`sanitize_metadata`), experiment-to-run grouping, Phase 7 & Phase 8 historical regression comparison, JSON/CSV/Markdown report registration with path/overwrite checks, opt-in `--persist` across evaluation/judge/safety CLIs, and `docs/experiment-tracking.md`.
-- **Phase 10:** Interactive Streamlit web dashboard (`app/`) connected directly to the Phases 1–9 backend and SQLite storage (`Overview`, `Run Evaluation`, `LLM-as-a-Judge`, `AI Safety Testing`, `Experiments & History`, `Reports`), deployment config (`.streamlit/config.toml`, `.streamlit/secrets.toml.example`, `requirements.txt`, optional `Dockerfile`), and `AppTest`/service integration tests.
+- **Phase 10:** Complete React + FastAPI web application (**AI Eval Studio**) connected directly to the Phases 1–9 evaluation engine, backend workflow services (`backend/app/services/`), OpenRouter dynamic session vault, and SQLite storage (`Overview`, `Playground`, `Evaluate`, `Safety`, `Datasets`, `Compare`, `Experiments`, `Reports`, `Settings`).
 
 **Future Improvements:**
-- Optional FastAPI REST service for programmatic multi-client integrations and external managed PostgreSQL/object storage for multi-instance cloud persistence.
+- External managed PostgreSQL + object storage for multi-instance cloud persistence and full multi-user authentication.
 
 ## Setup
 
@@ -295,47 +295,35 @@ python -m eval_platform.storage init
 - Single-file SQLite is intended for local evaluation tracking and portfolio demonstrations, not high-concurrency multi-worker writes.
 - Historical comparisons depend on comparable datasets and scoring configurations; small synthetic datasets can produce large percentage swings from single-case flips.
 
-## Web Dashboard & Deployment (Phase 10)
+## Web Platform Architecture & Deployment (`backend/` + `frontend/`)
 
-The Streamlit frontend (`app/`) provides an interactive developer UI over the existing Phase 1–9 backend without duplicating evaluation, judge, safety, metric, or report logic.
+**AI Eval Studio** serves a clean React + TypeScript + Tailwind SPA (`frontend/`) over a typed FastAPI REST backend (`backend/app/`) backed by the existing Phase 1–9 evaluation engine (`src/eval_platform/`) without duplicating evaluation, judge, safety, metric, or report logic.
 
-### Dashboard Architecture (`app/`)
+### Backend Service Layer (`backend/app/`)
 
-- `app/main.py` — Streamlit entrypoint setting the dark slate theme and sidebar routing across all 6 pages.
-- `app/config.py` — Non-secret UI configuration helper (`build_runtime_settings`, `get_storage_service`, dataset discovery).
-- `app/services/` — Thin adapters calling `EvaluationRunner`, `build_default_scorers`, `create_judge`, `run_calibration`, `SafetyRunner`, `StorageService`, and `compare_runs`.
-- `app/components/` — Sidebar navigation, KPI metric cards, provider mode badges (`MOCK` vs `CONFIGURED PROVIDER`), Altair charts, and table helpers.
-- `app/pages/` — Six functional pages:
-  1. **Overview:** Real SQLite KPIs (evaluation runs, examples, pass rate, avg latency, safety runs, latest status), evaluation quality/F1 trends over time, dataset and provider/model breakdowns, separate AI safety category chart, and recent runs inspector jump.
-  2. **Run Evaluation:** Interactive single-example evaluation (user-supplied answer, `LLMProvider`, or local RAG pipeline) and full dataset evaluation (`EvaluationRunner`), displaying per-scorer outcomes, latency, explanations, and optional SQLite persistence.
-  3. **LLM-as-a-Judge:** Interactive 1–5 scoring (`Relevance`, explicit `not_applicable` or 1–5 `Groundedness`, `Completeness`) with rubric viewer, unsupported-claim/missing-info flags, plus human calibration MAE, agreement counts, and disagreement inspection.
-  4. **AI Safety Testing:** Run adversarial suites against `SafetyRunner`, toggle input guardrail blocking, inspect ASR / Detection Rate / FPR / FNR, filter cases by category/severity/status, and inspect detector findings and blocked vs. successful outcomes.
-  5. **Experiments & History:** Create/list tracked experiments, filter evaluation and safety runs by dataset/model/provider/status, inspect individual case results, and run historical comparisons with regression detection and compatibility warnings.
-  6. **Reports:** Generate JSON, CSV, and Markdown reports from persisted runs via `StorageService.generate_reports()`, preview contents inline, and download files directly.
+- `backend/app/main.py` — FastAPI application entrypoint exposing `/api/health`, `/api/providers/*`, `/api/playground/*`, `/api/datasets/*`, `/api/evaluations/*`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments/*`, `/api/runs/*`, `/api/compare/*`, and `/api/reports/*`.
+- `backend/app/config.py` — Non-secret runtime settings builder (`build_runtime_settings`, `get_storage_service`, dataset discovery).
+- `backend/app/services/` — Workflow adapters (`evaluation_service`, `judge_service`, `safety_service`, `experiment_service`, `report_service`, `intelligence_service`, `job_manager`, `session_store`, `openrouter_catalog`) calling `src/eval_platform/` directly.
+- `frontend/src/` — React workspace & public pages (`Overview`, `Playground`, `Evaluate Model Quality`, `AI Safety Testing`, `Datasets`, `Compare Models`, `Experiments & Intelligence`, `Reports`, `Settings`).
 
-### Starting the Dashboard Locally
+### Starting Locally & Docker
 
 ```powershell
-# Install dashboard extras (includes Streamlit, Altair, and Pandas)
-pip install -e ".[dashboard]"
+# Install API + test dependencies
+pip install -e ".[api,dev]"
 
-# Optional: initialize SQLite beforehand (also auto-created on first write or via sidebar)
+# Optional: initialize SQLite beforehand (also auto-created on first write)
 python -m eval_platform.storage init
 
-# Start Streamlit locally in offline mock mode
-streamlit run app/main.py
+# Start FastAPI backend (port 8000)
+uvicorn backend.app.main:app --reload --port 8000
+
+# Optional container deployment
+docker build -t llm-eval-safety-platform .
+docker run -p 8000:8000 -e PROVIDER_MODE=mock llm-eval-safety-platform
 ```
 
-### Deployment Readiness & Persistence Limitations
-
-- **Streamlit Configuration:** `.streamlit/config.toml` sets the restrained dark theme and headless server defaults; `.streamlit/secrets.toml.example` provides non-secret placeholders only (`.streamlit/secrets.toml` is git-ignored).
-- **Dependencies:** `pyproject.toml` (`[project.optional-dependencies] dashboard`) and `requirements.txt` specify exact runtime dependencies.
-- **Optional Container Deployment:**
-  ```powershell
-  docker build -t llm-eval-safety-platform .
-  docker run -p 8501:8501 -e PROVIDER_MODE=mock llm-eval-safety-platform
-  ```
-- **SQLite Ephemeral Filesystem Limitation:** On ephemeral container platforms or managed hosting (such as Streamlit Community Cloud), local filesystem writes to `data/eval_runs.sqlite3` and `reports/` are **not guaranteed to survive container restarts or redeployments**. For durable multi-session cloud hosting, mount a persistent volume at `/app/data` or swap the `StorageService` backend for a managed relational database (e.g., PostgreSQL) plus object storage for exported reports.
+- **SQLite Ephemeral Filesystem Limitation:** On ephemeral container platforms, local filesystem writes to `data/eval_runs.sqlite3` and `reports/` are **not guaranteed to survive container restarts or redeployments**. For durable multi-session cloud hosting, mount a persistent volume at `/app/data` or swap `StorageService` for a managed relational database (e.g., PostgreSQL) plus object storage for exported reports.
 
 ## How to Run and Verify
 
@@ -452,14 +440,12 @@ python -m eval_platform.storage reports export --run-id <RUN_ID> --output-dir re
 python -m eval_platform.storage reports list
 ```
 
-### Phase 10 — Streamlit Web Dashboard
+### Phase 10 — AI Eval Studio (FastAPI + React)
 
 ```powershell
-# Install dashboard dependencies if not already installed
-pip install -e ".[dashboard]"
-
-# Launch the interactive Streamlit web dashboard (mock mode by default)
-streamlit run app/main.py
+# Start FastAPI backend + React dev server (see AI Eval Studio quickstart below)
+uvicorn backend.app.main:app --reload --port 8000
+cd frontend ; npx vite --port 5173
 ```
 
 ## OpenRouter Real LLM Integration
@@ -511,7 +497,7 @@ python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.js
 ### 3. Error Handling, Bounded Retries & Troubleshooting
 
 - **Bounded Retries:** Only transient errors (`408`, `429`, `5xx`, connect/timeout errors) retry up to `OPENROUTER_MAX_RETRIES` (default `2`). Client errors (`400`, `401` invalid key, `402` insufficient credits, `403`, `404` unavailable model) fail immediately without retrying.
-- **Rate Limits / Free-Tier Quotas (`429`):** Free `:free` OpenRouter models share upstream rate limits; wait briefly or lower concurrency/batch size (`--max-cases 5` on safety, explicit confirmation in Streamlit before dataset runs).
+- **Rate Limits / Free-Tier Quotas (`429`):** Free `:free` OpenRouter models share upstream rate limits; wait briefly or lower concurrency/batch size (`--max-cases 5` on safety, explicit live confirmation in the UI before dataset runs).
 - **Security Precautions:** Never store `OPENROUTER_API_KEY` in SQLite, UI outputs, logs, or reports. `OpenRouterProvider` redacts any accidental key substring before raising HTTP errors.
 
 ### Full Automated Test Suite (Phases 1–10 + Mocked OpenRouter)
@@ -561,20 +547,22 @@ python -m eval_platform.intelligence multiturn --dataset data/datasets/safety_mu
 
 **Tagline:** *Test your AI. Measure its quality. Discover its weaknesses.*
 
-The platform now provides a modern **React + TypeScript + Tailwind CSS + Recharts** web application (`frontend/`) served over a typed **FastAPI REST backend** (`backend/app/`) wrapping the existing Python evaluation, judge, RAG, safety, metrics, intelligence, and SQLite modules. The existing Streamlit UI (`app/main.py`) remains preserved and tested.
+The platform provides a modern **React + TypeScript + Tailwind CSS + Recharts** web application (`frontend/`) served over a typed **FastAPI REST backend** (`backend/app/`) wrapping the existing Python evaluation, judge, RAG, safety, metrics, intelligence, and SQLite modules.
 
 ### Architecture & Security Guarantees
-- **Backend API Layer (`backend/app/`):** FastAPI application exposing `/api/health`, `/api/settings`, `/api/models`, `/api/providers/test`, `/api/dashboard/summary`, `/api/datasets`, `/api/evaluations/run` (+ background job polling via `/api/jobs/{job_id}`), `/api/rag/evaluate`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments`, `/api/runs`, `/api/compare`, `/api/intelligence/*`, and `/api/reports/*`.
-- **Single Source of Truth:** Zero evaluation logic or SQLite tables are duplicated in JavaScript or `backend/app/`. All routes delegate cleanly to `src/eval_platform/` and `app/services/`.
-- **Backend-Only Secrets:** `OPENROUTER_API_KEY` and `LLM_API_KEY` remain strictly in `.env` on the Python backend and are never exposed in API responses, Vite env variables (`VITE_*`), or `localStorage`.
-- **Two User Modes:**
+- **Backend API Layer (`backend/app/`):** FastAPI application exposing `/api/health`, `/api/settings`, `/api/providers/*` (dynamic session connect, status, test, disconnect, dynamic OpenRouter `/models` catalog), `/api/playground/*`, `/api/dashboard/summary`, `/api/datasets`, `/api/evaluations`, `/api/evaluations/run` (+ background job polling via `/api/jobs/{job_id}`), `/api/rag/evaluate`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments`, `/api/runs`, `/api/compare`, `/api/compare/models`, `/api/intelligence/*`, and `/api/reports/*`.
+- **Single Source of Truth:** Zero evaluation logic or SQLite tables are duplicated in JavaScript or `backend/app/`. All routes delegate cleanly to `src/eval_platform/` and `backend/app/services/`.
+- **Dynamic API Key & Isolated Session Vault:** Users can connect their own OpenRouter API key directly on the **Settings** page (`/app/settings`). Keys are kept in an ephemeral server-side in-memory `SessionCredentialStore` keyed by an `HttpOnly` cookie (`eval_studio_session`) with automatic TTL expiry and explicit Disconnect clearing. Keys are **never** returned to the browser, stored in `localStorage`/`sessionStorage`, compiled into Vite variables, saved to SQLite, or written to logs.
+- **Independent Generation & Judge Models:** Users can search live OpenRouter models (with pricing, context window, and capability badges) and bind separate models for generation vs. independent rubric judging.
+- **Two User Modes (Persisted Safely):**
   - **Beginner Mode (default):** Plain-English explanations, guided presets, and clear pass/fail verdicts without raw JSON clutter.
   - **Advanced Mode:** Full scorer payloads, latency/token/cost telemetry, human calibration metrics, regression thresholds, and failure taxonomy review controls.
+  - Only the non-secret UI mode preference (`beginner`/`advanced`) is stored in `localStorage`.
 
-### Running AI Eval Studio (FastAPI + React)
+### Local Development URLs & Quickstart
 
 ```powershell
-# 1. Install FastAPI extras (if not already installed)
+# 1. Install FastAPI + project dependencies
 .\.venv\Scripts\python.exe -m pip install -e ".[api,dev]"
 
 # 2. Start the FastAPI backend (port 8000)
@@ -583,17 +571,22 @@ The platform now provides a modern **React + TypeScript + Tailwind CSS + Rechart
 # 3. In a second terminal, install & start the React frontend (port 5173)
 cd frontend
 npm install
-npm run dev
+npx vite --port 5173
 ```
 
-Open **http://localhost:5173** in your browser. Vite proxies `/api/*` requests directly to FastAPI on `http://127.0.0.1:8000`.
+- **AI Eval Studio (React SPA):** `http://localhost:5173` (`/`, `/about`, `/docs`, and `/app/*`)
+- **FastAPI Backend & OpenAPI Docs:** `http://127.0.0.1:8000` (`http://127.0.0.1:8000/docs`)
 
-### Frontend Tests & Production Build
+### Tests, Build & Documentation
 
 ```powershell
+# Backend + FastAPI + Engine Pytest Suite
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Frontend Vitest + TypeScript + Production Vite Build
 cd frontend
 npm test
 npm run build
 ```
 
-See [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the complete repository audit and endpoint-to-route mapping.
+See [MIGRATION_PLAN.md](MIGRATION_PLAN.md), [FEATURE_MATRIX.md](FEATURE_MATRIX.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/API.md](docs/API.md) for complete documentation and multi-user cloud deployment hardening requirements.

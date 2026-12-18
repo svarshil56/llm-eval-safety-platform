@@ -9,9 +9,8 @@
 ## 1. Repository Audit Summary
 
 ### 1.1 Existing Entry Points & Modules
-- **Legacy UI Entry Point (preserved during migration):**
-  - `app/main.py` — Streamlit multipage UI (`Overview`, `Run Evaluation`, `LLM-as-a-Judge`, `AI Safety Testing`, `Experiments & History`, `Evaluation Intelligence`, `Reports`)
-  - `app/services/` — Existing integration facades (`evaluation_service.py`, `judge_service.py`, `safety_service.py`, `experiment_service.py`, `report_service.py`, `intelligence_service.py`)
+- **Consolidated Backend Services:**
+  - `backend/app/config.py` & `backend/app/services/` — Workflow facades (`evaluation_service.py`, `judge_service.py`, `safety_service.py`, `experiment_service.py`, `report_service.py`, `intelligence_service.py`) migrated cleanly from legacy Streamlit `app/`.
 - **Core Python Engine (`src/eval_platform/`):**
   - `config.py` — `Settings` (`pydantic_settings`) reading `.env`, supporting `provider_mode` (`mock`, `openrouter`, `openai_compatible`), `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_JUDGE_MODEL`, `LLM_MOCK_MODE`, `LLM_PROVIDER`, `database_path`, and `safe_summary()` (never exposes secrets).
   - `datasets/` — `load_dataset()`, `compute_dataset_version()`, `Dataset`, `TestCase`, `Severity`, `DatasetValidationError` (strict JSONL/CSV validation + duplicate ID detection).
@@ -39,8 +38,8 @@
 | Metrics & Benchmark Comparison | Complete | Confusion matrix, Precision/Recall/F1, Latency percentiles, fairness warnings. |
 | Evaluation Intelligence Engine | Complete | Regression gates, failure taxonomy + reviews, metamorphic testing, confidence calibration. |
 | SQLite Storage & Reporting (JSON/CSV/MD) | Complete | Schema v3 initialized in `data/eval_runs.sqlite3`. |
-| FastAPI REST API (`backend/`) | **Not Yet Implemented** | To be built in Stages 2–3 over existing `src/eval_platform/` and `app/services/`. |
-| React + Vite + Tailwind Frontend (`frontend/`) | **Not Yet Implemented** | To be built in Stages 4–8 replacing Streamlit UX while keeping `app/` intact. |
+| FastAPI REST API (`backend/`) | **Implemented** | Wraps `src/eval_platform/` and `backend/app/services/` over REST + `/api/jobs/{job_id}`. |
+| React + Vite + Tailwind Frontend (`frontend/`) | **Implemented** | Built in Stages 4–8 + editorial theme polish; legacy Streamlit UI removed. |
 
 ### 1.3 Baseline Test Suite
 - Existing command: `.\.venv\Scripts\python.exe -m pytest -v`
@@ -73,11 +72,11 @@
 
 ## 3. Architecture & Migration Invariants
 
-1. **Zero Duplicate Engine or Schema:** `backend/app/` imports and invokes `eval_platform.*` and `app.services.*` directly (or thin shared helpers referencing the exact same SQLite tables).
+1. **Zero Duplicate Engine or Schema:** `backend/app/` imports and invokes `eval_platform.*` and `backend/app/services/*` directly referencing the same SQLite Schema v3 tables.
 2. **Backend-Only Secrets:** `OPENROUTER_API_KEY` and `LLM_API_KEY` live exclusively in `.env` on the Python backend. Neither FastAPI schemas nor Vite (`VITE_*`) nor browser `localStorage` ever hold API keys.
 3. **Honest Result Labeling:** Every response explicitly sets `is_mock: bool`, `provider`, `model`, and nullable telemetry (`prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`). Real provider failures return explicit HTTP errors (`400/401/402/429/502/504`)—never silent mock fallbacks.
 4. **Background Job Tracking:** Multi-case evaluation and safety dataset runs can execute synchronously (for quick local/test runs or when `background=false`) OR asynchronously via FastAPI background tasks with `GET /api/evaluations/jobs/{job_id}` polling for smooth real-time progress without blocking timeouts.
-5. **Streamlit Preserved:** Existing `app/` and `tests/unit/test_dashboard.py` remain fully functional until all 8 stages pass verification.
+5. **Migration Completed:** Legacy `app/` and `.streamlit/` removed after verifying full React + FastAPI + backend workflow test coverage (`tests/unit/test_workflows.py`).
 
 ---
 
