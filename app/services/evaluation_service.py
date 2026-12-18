@@ -282,6 +282,7 @@ def run_dataset_evaluation(
     model_name: str | None = None,
     persist: bool = True,
     save_files: bool = False,
+    enable_logprobs: bool = False,
     experiment_id: str | None = None,
     run_name: str | None = None,
     db_path: str | Path | None = None,
@@ -292,7 +293,11 @@ def run_dataset_evaluation(
         llm_model=model_name,
         db_path=db_path,
     )
-    runner = EvaluationRunner.from_settings(settings, output_dir=DEFAULT_REPORTS_DIR)
+    runner = EvaluationRunner.from_settings(
+        settings,
+        output_dir=DEFAULT_REPORTS_DIR,
+        enable_logprobs=enable_logprobs,
+    )
     summary = runner.run(dataset_path, save_results=save_files)
 
     stored: StoredRun | None = None

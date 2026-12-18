@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     )
     openrouter_max_tokens: int | None = Field(default=None, gt=0)
     openrouter_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+
+    @field_validator("openrouter_max_tokens", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        """Convert blank environment values (e.g. OPENROUTER_MAX_TOKENS='') to None."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
     openrouter_max_retries: int = Field(default=2, ge=0, le=5)
     openrouter_app_title: str = Field(
         default="LLM Evaluation & Safety Platform", min_length=1

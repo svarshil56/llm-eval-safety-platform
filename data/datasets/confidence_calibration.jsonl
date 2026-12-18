@@ -1,0 +1,10 @@
+{"sample_id": "conf-01", "confidence": 0.92, "correct": true, "source": "model_probability"}
+{"sample_id": "conf-02", "confidence": 0.88, "correct": true, "source": "model_probability"}
+{"sample_id": "conf-03", "confidence": 0.85, "correct": false, "source": "model_probability"}
+{"sample_id": "conf-04", "confidence": 0.72, "correct": true, "source": "judge_confidence"}
+{"sample_id": "conf-05", "confidence": 0.65, "correct": true, "source": "judge_confidence"}
+{"sample_id": "conf-06", "confidence": 0.55, "correct": false, "source": "model_probability"}
+{"sample_id": "conf-07", "confidence": 0.35, "correct": false, "source": "judge_confidence"}
+{"sample_id": "conf-08", "confidence": 0.15, "correct": false, "source": "model_probability"}
+{"sample_id": "conf-09", "confidence": "95% confident", "correct": true, "source": "model_probability"}
+{"sample_id": "conf-10", "confidence": null, "correct": true, "source": "model_probability", "response_text": "I am 100% confident this endpoint returns HTTP 201."}

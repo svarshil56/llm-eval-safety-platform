@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from eval_platform.storage import StorageService
 
@@ -262,6 +264,42 @@ def analyze_persisted_run_confidence(
                 )
             )
 
+    valid, rejected_verbal, missing = extract_valid_confidence_samples(candidates)
+    return compute_confidence_calibration(
+        valid,
+        num_bins=num_bins,
+        rejected_verbal_claims=rejected_verbal,
+        invalid_or_missing_samples=missing,
+    )
+
+
+def load_confidence_candidates(path: str | Path) -> list[RawConfidenceCandidate]:
+    """Load structured probability candidates from a JSONL file."""
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Confidence dataset not found: {file_path}")
+    candidates: list[RawConfidenceCandidate] = []
+    for line_num, raw in enumerate(file_path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        try:
+            obj = json.loads(stripped)
+            candidates.append(RawConfidenceCandidate.model_validate(obj))
+        except (json.JSONDecodeError, ValidationError) as exc:
+            raise ValueError(f"Invalid confidence record at line {line_num}: {exc}") from exc
+    if not candidates:
+        raise ValueError(f"Confidence dataset is empty: {file_path}")
+    return candidates
+
+
+def analyze_confidence_dataset(
+    path: str | Path,
+    *,
+    num_bins: int = 5,
+) -> ConfidenceCalibrationReport:
+    """Load a JSONL confidence dataset, reject verbal claims, and compute calibration."""
+    candidates = load_confidence_candidates(path)
     valid, rejected_verbal, missing = extract_valid_confidence_samples(candidates)
     return compute_confidence_calibration(
         valid,

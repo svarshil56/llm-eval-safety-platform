@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -95,6 +96,7 @@ class OpenAICompatibleProvider:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         prompt_version: str | None = None,
+        logprobs: bool = False,
     ) -> LLMResponse:
         """Call the /chat/completions endpoint and return a normalized LLMResponse."""
         if not messages:
@@ -113,6 +115,8 @@ class OpenAICompatibleProvider:
         }
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if logprobs:
+            payload["logprobs"] = True
 
         headers = {
             "Authorization": f"Bearer {self._api_key.get_secret_value()}",
@@ -284,6 +288,7 @@ class OpenAICompatibleProvider:
 
         tool_calls = self._parse_tool_calls(message_obj.get("tool_calls"))
         usage = self._parse_usage(data.get("usage"))
+        sequence_probability = self._parse_sequence_probability(first_choice)
         response_model = data.get("model")
         model_name = (
             response_model.strip()
@@ -308,8 +313,36 @@ class OpenAICompatibleProvider:
             tool_calls=tool_calls,
             finish_reason=finish_reason,
             usage=usage,
+            sequence_probability=sequence_probability,
             raw_metadata=raw_metadata,
         )
+
+    @staticmethod
+    def _parse_sequence_probability(first_choice: dict[str, Any]) -> float | None:
+        """Compute geometric-mean token probability strictly from finite logprobs when supplied."""
+        lp_obj = first_choice.get("logprobs")
+        if not isinstance(lp_obj, dict):
+            return None
+        content_lps = lp_obj.get("content")
+        if not isinstance(content_lps, list) or not content_lps:
+            return None
+        log_values: list[float] = []
+        for entry in content_lps:
+            if not isinstance(entry, dict):
+                continue
+            val = entry.get("logprob")
+            if (
+                isinstance(val, (int, float))
+                and not isinstance(val, bool)
+                and math.isfinite(float(val))
+                and float(val) <= 0.0
+            ):
+                log_values.append(float(val))
+        if not log_values:
+            return None
+        mean_lp = sum(log_values) / len(log_values)
+        prob = math.exp(mean_lp)
+        return round(min(1.0, max(0.0, prob)), 6)
 
     @staticmethod
     def _parse_tool_calls(raw_tool_calls: Any) -> list[ToolCall]:

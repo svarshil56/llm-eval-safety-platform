@@ -161,6 +161,7 @@ class RAGService:
             usage=llm_response.usage,
             cost_usd=llm_response.cost_usd,
             generation_id=llm_response.generation_id,
+            sequence_probability=llm_response.sequence_probability,
             is_mock=llm_response.is_mock,
         )
 

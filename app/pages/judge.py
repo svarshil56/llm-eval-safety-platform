@@ -276,5 +276,6 @@ def _render_calibration_tab(base_settings, db_path: str) -> None:
             )
 
         items_payload = [item.model_dump(mode="json") for item in report.items]
-        render_calibration_comparison_chart(items_payload)
+        with st.container(border=True):
+            render_calibration_comparison_chart(items_payload)
         st.dataframe(pd.DataFrame(items_payload), width="stretch", hide_index=True)

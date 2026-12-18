@@ -91,6 +91,7 @@ class LLMResponse(BaseModel):
     usage: TokenUsage | None = None
     generation_id: str | None = None
     cost_usd: float | None = Field(default=None, ge=0.0)
+    sequence_probability: float | None = Field(default=None, ge=0.0, le=1.0)
     is_mock: bool = False
     raw_metadata: dict[str, Any] = Field(default_factory=dict)
 

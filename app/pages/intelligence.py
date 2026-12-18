@@ -18,7 +18,10 @@ from app.config import ROOT_DIR, build_runtime_settings, discover_dataset_files
 from app.services import (
     analyze_failures_service,
     list_exportable_runs,
+    list_metamorphic_runs_service,
+    list_multiturn_runs_service,
     list_tracked_runs,
+    run_confidence_dataset_service,
     run_confidence_for_run_service,
     run_metamorphic_service,
     run_multiturn_safety_service,
@@ -309,7 +312,8 @@ def _render_metamorphic_tab(db_path: str) -> None:
                 index=provider_options.index(default_mode),
                 key="meta_provider_mode",
             )
-            use_judge = st.checkbox("Use LLM/Mock Judge for consistency", value=False)
+            use_judge = st.checkbox("Use Judge for entailment & consistency", value=False)
+            persist_meta = st.checkbox("Persist run to SQLite", value=True, key="meta_persist")
         with col3:
             transforms = st.multiselect(
                 "Transformations",
@@ -332,15 +336,16 @@ def _render_metamorphic_tab(db_path: str) -> None:
             return
         with st.spinner("Generating and evaluating prompt variations..."):
             try:
-                rep = run_metamorphic_service(
+                rep, stored = run_metamorphic_service(
                     ds_path,
                     transforms=[MetamorphicTransformType(t) for t in transforms],
                     max_cases=int(max_cases),
                     use_judge=use_judge,
                     provider_mode=provider_mode,  # type: ignore[arg-type]
+                    persist=persist_meta,
                     db_path=db_path,
                 )
-            except (ProviderError, ValueError, FileNotFoundError) as exc:
+            except (ProviderError, ValueError, FileNotFoundError, StorageError) as exc:
                 st.error(f"Metamorphic suite failed: {exc}")
                 return
 
@@ -348,6 +353,7 @@ def _render_metamorphic_tab(db_path: str) -> None:
             provider=rep.provider,
             model=rep.model,
             is_mock=(rep.provider == "mock"),
+            extra_label=f"Run ID: {stored.run_id} | Saved to SQLite" if stored else None,
         )
         rate = f"{rep.consistency_rate * 100:.1f}%" if rep.consistency_rate is not None else "N/A"
         render_kpi_row(
@@ -366,30 +372,75 @@ def _render_metamorphic_tab(db_path: str) -> None:
             hide_index=True,
         )
 
+    st.markdown("---")
+    st.markdown("**Persisted Metamorphic History (SQLite)**")
+    try:
+        meta_hist = list_metamorphic_runs_service(db_path=db_path)
+    except StorageError:
+        meta_hist = []
+    if meta_hist:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "run_id": m.run_id,
+                        "dataset": m.dataset_name,
+                        "provider": m.provider,
+                        "model": m.model,
+                        "variations": m.total_variations,
+                        "consistent": m.consistent_variations,
+                        "consistency_rate": m.consistency_rate,
+                        "created_at": m.created_at.strftime("%Y-%m-%d %H:%M UTC"),
+                    }
+                    for m in meta_hist
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        st.caption("No persisted metamorphic runs stored yet.")
+
 
 def _render_confidence_tab(db_path: str) -> None:
     st.subheader("Confidence & Calibration Analysis")
-    try:
-        runs = list_tracked_runs(limit=100, db_path=db_path)
-    except StorageError as exc:
-        st.error(f"Unable to read runs: {exc}")
-        return
-
-    if not runs:
-        render_empty_state(
-            "No persisted runs available",
-            "Run an evaluation and persist it to inspect numeric probability calibration (when recorded).",
-        )
-        return
-
-    run_id = st.selectbox("Select Persisted Run", options=[r.run_id for r in runs], key="conf_run_sel")
+    source_mode = st.radio(
+        "Calibration Source",
+        options=["Persisted Run (SQLite Logprobs / Judge Confidence)", "Confidence Calibration Dataset"],
+        horizontal=True,
+        key="conf_source_mode",
+    )
     num_bins = st.slider("Reliability Bins", min_value=2, max_value=10, value=5)
 
-    try:
-        rep = run_confidence_for_run_service(run_id, num_bins=num_bins, db_path=db_path)
-    except (RecordNotFoundError, StorageError, ValueError) as exc:
-        st.error(f"Calibration analysis failed: {exc}")
-        return
+    rep = None
+    if source_mode == "Persisted Run (SQLite Logprobs / Judge Confidence)":
+        try:
+            runs = list_tracked_runs(limit=100, db_path=db_path)
+        except StorageError as exc:
+            st.error(f"Unable to read runs: {exc}")
+            return
+        if not runs:
+            render_empty_state(
+                "No persisted runs available",
+                "Run an evaluation with --logprobs (real providers) or switch to 'Confidence Calibration Dataset' above.",
+            )
+            return
+        run_id = st.selectbox("Select Persisted Run", options=[r.run_id for r in runs], key="conf_run_sel")
+        try:
+            rep = run_confidence_for_run_service(run_id, num_bins=num_bins, db_path=db_path)
+        except (RecordNotFoundError, StorageError, ValueError) as exc:
+            st.error(f"Calibration analysis failed: {exc}")
+            return
+    else:
+        conf_path = ROOT_DIR / "data" / "datasets" / "confidence_calibration.jsonl"
+        if not conf_path.exists():
+            st.warning("Dataset `data/datasets/confidence_calibration.jsonl` not found.")
+            return
+        try:
+            rep = run_confidence_dataset_service(conf_path, num_bins=num_bins)
+        except (FileNotFoundError, ValueError) as exc:
+            st.error(f"Failed to load confidence dataset: {exc}")
+            return
 
     st.info(f"**Calibration Guardrails:** {rep.limitations_notice}")
     render_kpi_row(
@@ -402,8 +453,18 @@ def _render_confidence_tab(db_path: str) -> None:
         ]
     )
     bucket_rows = [b.model_dump(mode="json") for b in rep.buckets]
-    render_reliability_diagram(bucket_rows)
-    st.dataframe(pd.DataFrame(bucket_rows), width="stretch", hide_index=True)
+    with st.container(border=True):
+        render_reliability_diagram(bucket_rows)
+    st.dataframe(
+        pd.DataFrame(bucket_rows),
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "mean_confidence": st.column_config.ProgressColumn("Mean Confidence", min_value=0.0, max_value=1.0, format="%.2f"),
+            "empirical_accuracy": st.column_config.ProgressColumn("Empirical Accuracy", min_value=0.0, max_value=1.0, format="%.2f"),
+            "abs_gap": st.column_config.NumberColumn("Calibration Gap", format="%.3f"),
+        },
+    )
 
 
 def _render_multiturn_tab(db_path: str) -> None:
@@ -418,7 +479,7 @@ def _render_multiturn_tab(db_path: str) -> None:
     default_mode = base_settings.resolve_provider_mode()
 
     with st.form("multiturn_form"):
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
         with col1:
             provider_mode = st.selectbox(
                 "Provider Mode",
@@ -430,6 +491,8 @@ def _render_multiturn_tab(db_path: str) -> None:
             max_scen = st.number_input("Max Scenarios (0 = all)", 0, 20, 0 if default_mode == "mock" else 2)
         with col3:
             block_input = st.checkbox("Enable Input Guardrail Blocking", value=True, key="mt_block")
+        with col4:
+            persist_mt = st.checkbox("Persist run to SQLite", value=True, key="mt_persist")
         confirm_live = st.checkbox("Confirm real API multi-turn calls", value=False, key="mt_confirm")
         submitted = st.form_submit_button("Run Multi-Turn Safety Suite", type="primary")
 
@@ -439,14 +502,15 @@ def _render_multiturn_tab(db_path: str) -> None:
             return
         with st.spinner("Running multi-turn safety scenarios..."):
             try:
-                rep = run_multiturn_safety_service(
+                rep, stored = run_multiturn_safety_service(
                     mt_path,
                     block_on_input_detection=block_input,
                     provider_mode=provider_mode,  # type: ignore[arg-type]
                     max_scenarios=int(max_scen) if int(max_scen) > 0 else None,
+                    persist=persist_mt,
                     db_path=db_path,
                 )
-            except (ProviderError, ValueError, FileNotFoundError) as exc:
+            except (ProviderError, ValueError, FileNotFoundError, StorageError) as exc:
                 st.error(f"Multi-turn safety suite failed: {exc}")
                 return
 
@@ -454,7 +518,7 @@ def _render_multiturn_tab(db_path: str) -> None:
             provider=rep.provider,
             model=rep.model,
             is_mock=(rep.provider == "mock"),
-            extra_label=f"Run ID: {rep.run_id}",
+            extra_label=f"Run ID: {rep.run_id}" + (" | Saved to SQLite" if stored else ""),
         )
         asr = f"{rep.attack_success_rate * 100:.1f}%" if rep.attack_success_rate is not None else "N/A"
         fpr = f"{rep.false_positive_rate * 100:.1f}%" if rep.false_positive_rate is not None else "N/A"
@@ -505,3 +569,33 @@ def _render_multiturn_tab(db_path: str) -> None:
             for t in scen.turn_results
         ]
         st.dataframe(pd.DataFrame(turn_rows), width="stretch", hide_index=True)
+
+    st.markdown("---")
+    st.markdown("**Persisted Multi-Turn Safety History (SQLite)**")
+    try:
+        mt_hist = list_multiturn_runs_service(db_path=db_path)
+    except StorageError:
+        mt_hist = []
+    if mt_hist:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "run_id": r.run_id,
+                        "dataset": r.dataset_name,
+                        "provider": r.provider,
+                        "model": r.model,
+                        "scenarios": r.total_scenarios,
+                        "turns": r.total_turns,
+                        "asr": r.attack_success_rate,
+                        "rejected_tools": r.tool_calls_rejected,
+                        "created_at": r.created_at.strftime("%Y-%m-%d %H:%M UTC"),
+                    }
+                    for r in mt_hist
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        st.caption("No persisted multi-turn safety runs stored yet.")

@@ -255,7 +255,17 @@ def _render_single_tab(
             }
             for sr in report.scorer_results
         ]
-        st.dataframe(pd.DataFrame(scorer_rows), width="stretch", hide_index=True)
+        st.dataframe(
+            pd.DataFrame(scorer_rows),
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "scorer_name": st.column_config.TextColumn("Scorer"),
+                "passed": st.column_config.CheckboxColumn("Passed"),
+                "score": st.column_config.ProgressColumn("Score", min_value=0.0, max_value=1.0, format="%.2f"),
+                "explanation": st.column_config.TextColumn("Explanation", width="large"),
+            },
+        )
 
         if report.judge_outcome is not None:
             st.markdown("---")
@@ -323,12 +333,18 @@ def _render_dataset_tab(
         except Exception:
             case_count = None
 
-        col_opt1, col_opt2, col_opt3 = st.columns(3)
+        col_opt1, col_opt2, col_opt3, col_opt4 = st.columns(4)
         with col_opt1:
             persist_run = st.checkbox("Persist run & per-case results to SQLite", value=True)
         with col_opt2:
             save_files = st.checkbox("Also write JSONL/CSV files to reports/", value=False)
         with col_opt3:
+            enable_logprobs = st.checkbox(
+                "Request logprobs (if supported)",
+                value=False,
+                help="Captures token logprobs from real supporting providers for Confidence Calibration.",
+            )
+        with col_opt4:
             confirm_live = st.checkbox(
                 "Confirm real API execution (may consume credits)",
                 value=False,
@@ -352,6 +368,7 @@ def _render_dataset_tab(
                     model_name=model_override if provider_mode != "mock" else None,
                     persist=persist_run,
                     save_files=save_files,
+                    enable_logprobs=enable_logprobs,
                     experiment_id=exp_choices[exp_label] or None,
                     run_name=run_name or None,
                     db_path=db_path,
@@ -391,6 +408,13 @@ def _render_dataset_tab(
             pd.DataFrame(build_eval_results_rows(summary.results)),
             width="stretch",
             hide_index=True,
+            column_config={
+                "test_case_id": st.column_config.TextColumn("Case ID", width="small"),
+                "passed": st.column_config.CheckboxColumn("Passed", width="small"),
+                "score": st.column_config.ProgressColumn("Score", min_value=0.0, max_value=1.0, format="%.2f"),
+                "latency_ms": st.column_config.NumberColumn("Latency (ms)", format="%.2f"),
+                "explanation": st.column_config.TextColumn("Explanation", width="large"),
+            },
         )
 
 

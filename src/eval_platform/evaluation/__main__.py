@@ -56,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional human-readable run name when --persist is used.",
     )
+    parser.add_argument(
+        "--logprobs",
+        action="store_true",
+        help="Request token logprobs from supporting real providers for confidence calibration.",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -69,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
             settings,
             knowledge_base_dir=args.kb_dir,
             output_dir=Path(args.output_dir),
+            enable_logprobs=args.logprobs,
         )
         summary = runner.run(args.dataset, save_results=True)
         persisted_db: str | None = None

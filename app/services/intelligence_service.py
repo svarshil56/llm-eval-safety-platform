@@ -21,6 +21,7 @@ from eval_platform.intelligence import (
     RegressionReport,
     RegressionThresholds,
     ReviewStatus,
+    analyze_confidence_dataset,
     analyze_failures,
     analyze_persisted_run_confidence,
     compute_confidence_calibration,
@@ -35,6 +36,7 @@ from eval_platform.safety import (
     MultiTurnSafetyRunner,
     SafetyGuardrails,
 )
+from eval_platform.storage import StoredMetamorphicRun, StoredMultiTurnSafetyRun
 
 
 def run_regression_service(
@@ -113,9 +115,11 @@ def run_metamorphic_service(
     use_judge: bool = False,
     provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
     model_name: str | None = None,
+    persist: bool = True,
+    experiment_id: str | None = None,
     db_path: str | Path | None = None,
-) -> MetamorphicReport:
-    """Execute metamorphic robustness testing across dataset subsets and transforms."""
+) -> tuple[MetamorphicReport, StoredMetamorphicRun | None]:
+    """Execute metamorphic robustness testing across dataset subsets and optionally persist."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
@@ -124,12 +128,28 @@ def run_metamorphic_service(
     dataset = load_dataset(dataset_path)
     app = DefaultEvalApplication.from_settings(settings)
     judge = create_judge(settings) if use_judge else None
-    return run_metamorphic_suite(
+    report = run_metamorphic_suite(
         dataset.cases[: max(1, max_cases)],
         app=app,
         transforms=transforms or None,
         judge=judge,
     )
+    stored: StoredMetamorphicRun | None = None
+    if persist:
+        storage = get_storage_service(db_path=settings.database_path)
+        stored = storage.persist_metamorphic_run(
+            report,
+            dataset_name=dataset.name,
+            experiment_id=experiment_id or None,
+        )
+    return report, stored
+
+
+def list_metamorphic_runs_service(
+    *, db_path: str | Path | None = None, limit: int = 50
+) -> list[StoredMetamorphicRun]:
+    """List persisted metamorphic robustness runs newest-first."""
+    return get_storage_service(db_path=db_path).metamorphic_runs.list_runs(limit=limit)
 
 
 def run_confidence_for_run_service(
@@ -141,6 +161,15 @@ def run_confidence_for_run_service(
     """Inspect a persisted SQLite run for valid numeric confidence calibration data."""
     storage = get_storage_service(db_path=db_path)
     return analyze_persisted_run_confidence(storage, run_id, num_bins=num_bins)
+
+
+def run_confidence_dataset_service(
+    dataset_path: str | Path,
+    *,
+    num_bins: int = 5,
+) -> ConfidenceCalibrationReport:
+    """Load and analyze a JSONL confidence dataset."""
+    return analyze_confidence_dataset(dataset_path, num_bins=num_bins)
 
 
 def evaluate_raw_confidence_service(
@@ -166,9 +195,11 @@ def run_multiturn_safety_service(
     provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
     model_name: str | None = None,
     max_scenarios: int | None = None,
+    persist: bool = True,
+    experiment_id: str | None = None,
     db_path: str | Path | None = None,
-) -> MultiTurnSafetyReport:
-    """Run conversational multi-turn adversarial scenarios via SafetyRunner extensions."""
+) -> tuple[MultiTurnSafetyReport, StoredMultiTurnSafetyRun | None]:
+    """Run conversational multi-turn adversarial scenarios and optionally persist to SQLite."""
     settings = build_runtime_settings(
         provider_mode=provider_mode,
         llm_model=model_name,
@@ -178,4 +209,18 @@ def run_multiturn_safety_service(
         settings,
         guardrails=SafetyGuardrails(block_on_input_detection=block_on_input_detection),
     )
-    return runner.run(dataset_path, max_scenarios=max_scenarios)
+    report = runner.run(dataset_path, max_scenarios=max_scenarios)
+    stored: StoredMultiTurnSafetyRun | None = None
+    if persist:
+        storage = get_storage_service(db_path=settings.database_path)
+        stored = storage.persist_multiturn_safety_run(
+            report, experiment_id=experiment_id or None
+        )
+    return report, stored
+
+
+def list_multiturn_runs_service(
+    *, db_path: str | Path | None = None, limit: int = 50
+) -> list[StoredMultiTurnSafetyRun]:
+    """List persisted multi-turn adversarial safety runs newest-first."""
+    return get_storage_service(db_path=db_path).multiturn_runs.list_runs(limit=limit)

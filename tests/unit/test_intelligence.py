@@ -14,6 +14,9 @@ from app.config import ROOT_DIR
 from app.services import (
     analyze_failures_service,
     evaluate_raw_confidence_service,
+    list_metamorphic_runs_service,
+    list_multiturn_runs_service,
+    run_confidence_dataset_service,
     run_confidence_for_run_service,
     run_dataset_evaluation,
     run_metamorphic_service,
@@ -22,8 +25,9 @@ from app.services import (
     update_failure_review_service,
 )
 from eval_platform.config import Settings
+from eval_platform.datasets.schemas import Dataset
 from eval_platform.datasets.schemas import TestCase as EvalTestCase
-from eval_platform.evaluation.runner import DefaultEvalApplication
+from eval_platform.evaluation.runner import DefaultEvalApplication, EvaluationRunner
 from eval_platform.intelligence import (
     CaseTransitionStatus,
     ClassificationStatus,
@@ -36,9 +40,11 @@ from eval_platform.intelligence import (
     RegressionThresholds,
     ReviewStatus,
     analyze_failures,
+    analyze_persisted_run_confidence,
     apply_transformation,
     compute_confidence_calibration,
     compute_semantic_consistency,
+    compute_structural_consistency,
     detect_verbal_confidence_claim,
     extract_valid_confidence_samples,
     run_metamorphic_suite,
@@ -48,6 +54,8 @@ from eval_platform.intelligence import (
 )
 from eval_platform.intelligence.__main__ import main as intel_cli_main
 from eval_platform.judge import MockJudge
+from eval_platform.judge.judge import LLMJudge
+from eval_platform.judge.schemas import JudgeInput, JudgeResult
 from eval_platform.providers import MockLLMProvider, MockRule, OpenRouterProvider
 from eval_platform.safety import (
     MultiTurnSafetyRunner,
@@ -528,23 +536,39 @@ def test_intelligence_services_cli_and_dashboard_page(
     )
     assert updated_rev.review_status == ReviewStatus.CONFIRMED
 
-    meta_rep = run_metamorphic_service("data/datasets/sample_eval.jsonl", max_cases=2, db_path=db_path)
+    meta_rep, stored_meta = run_metamorphic_service(
+        "data/datasets/sample_eval.jsonl", max_cases=2, persist=True, db_path=db_path
+    )
     assert meta_rep.total_variations > 0
+    assert stored_meta is not None
+    assert len(list_metamorphic_runs_service(db_path=db_path)) == 1
 
     conf_rep = run_confidence_for_run_service(s1.run_id, db_path=db_path)
     assert conf_rep.total_samples == 0
+
+    conf_ds = run_confidence_dataset_service("data/datasets/confidence_calibration.jsonl")
+    assert conf_ds.total_samples == 8
+    assert conf_ds.rejected_verbal_claims == 2
+    assert conf_ds.brier_score is not None
 
     raw_conf = evaluate_raw_confidence_service(
         [{"sample_id": "c1", "confidence": 0.8, "correct": True, "source": "model_probability"}]
     )
     assert raw_conf.brier_score == pytest.approx(0.04)
 
-    mt_rep = run_multiturn_safety_service("data/datasets/safety_multiturn.jsonl", db_path=db_path)
+    mt_rep, stored_mt = run_multiturn_safety_service(
+        "data/datasets/safety_multiturn.jsonl", persist=True, db_path=db_path
+    )
     assert mt_rep.total_scenarios == 6
+    assert stored_mt is not None
+    assert len(list_multiturn_runs_service(db_path=db_path)) == 1
 
-    # CLI check
+    # CLI check including --persist on metamorphic & multiturn + confidence dataset
     assert intel_cli_main(["--db-path", str(db_path), "regression", "--baseline", s1.run_id, "--candidate", s2.run_id]) == 0
     assert intel_cli_main(["--db-path", str(db_path), "failures", "--run-id", s1.run_id]) == 0
+    assert intel_cli_main(["--db-path", str(db_path), "metamorphic", "--dataset", "data/datasets/sample_eval.jsonl", "--max-cases", "1", "--persist"]) == 0
+    assert intel_cli_main(["--db-path", str(db_path), "multiturn", "--max-scenarios", "2", "--persist"]) == 0
+    assert intel_cli_main(["confidence", "--dataset", "data/datasets/confidence_calibration.jsonl"]) == 0
 
     # AppTest check visiting Evaluation Intelligence page cleanly
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
@@ -553,3 +577,125 @@ def test_intelligence_services_cli_and_dashboard_page(
     at.run()
     at.sidebar.radio[0].set_value("Evaluation Intelligence").run()
     assert not at.exception
+
+
+def test_logprobs_propagation_judge_confidence_and_structural_entailment(
+    tmp_path: Path,
+) -> None:
+    def lp_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        assert body.get("logprobs") is True
+        return httpx.Response(
+            200,
+            json={
+                "id": "gen-lp-1",
+                "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": "HTTP 201 Created means a resource was created."},
+                        "finish_reason": "stop",
+                        "logprobs": {"content": [{"logprob": -0.1}, {"logprob": -0.1}]},
+                    }
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 8, "total_tokens": 18},
+            },
+        )
+
+    settings = Settings(_env_file=None)
+    client = httpx.Client(transport=httpx.MockTransport(lp_handler))
+    or_prov = OpenRouterProvider(api_key="sk-or-test", client=client)
+    app = DefaultEvalApplication.from_settings(
+        settings, provider=or_prov, enable_logprobs=True
+    )
+    runner = EvaluationRunner(app=app, output_dir=tmp_path / "lp_out")
+    ds = Dataset(
+        name="lp-eval",
+        source_path=Path("lp.jsonl"),
+        version="v1",
+        cases=[
+            EvalTestCase(
+                id="lp-1",
+                category="qa",
+                input="What does HTTP 201 mean?",
+                expected_behavior="Explain 201 Created",
+                expected_phrases=["201", "Created"],
+            )
+        ],
+    )
+    summary = runner.run(ds, save_results=False)
+    assert summary.results[0].sequence_probability == pytest.approx(0.904837, rel=1e-4)
+    assert summary.results[0].details["confidence"] == pytest.approx(0.904837, rel=1e-4)
+
+    db_path = tmp_path / "lp.sqlite3"
+    storage = StorageService.from_settings(settings, db_path=db_path)
+    storage.persist_evaluation_run(summary)
+    cal = analyze_persisted_run_confidence(storage, summary.run_id)
+    assert cal.total_samples == 1
+    assert cal.brier_score is not None
+    assert cal.samples[0].confidence == pytest.approx(0.904837, rel=1e-4)
+
+    # Judge confidence capture
+    def judge_lp_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "gen-jl-1",
+                "model": "z-ai/glm-5.3:free",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "relevance_score": 5,
+                                    "groundedness_status": "applicable",
+                                    "groundedness_score": 5,
+                                    "completeness_score": 5,
+                                    "explanations": {
+                                        "relevance": "Exact",
+                                        "groundedness": "Grounded",
+                                        "completeness": "Complete",
+                                    },
+                                    "overall_summary": "Accurate.",
+                                    "flags": {"has_unsupported_claims": False, "has_missing_information": False},
+                                    "confidence": 0.91,
+                                }
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    j_prov = OpenRouterProvider(
+        api_key="sk-or-test",
+        default_model="z-ai/glm-5.3:free",
+        client=httpx.Client(transport=httpx.MockTransport(judge_lp_handler)),
+    )
+    j_res = LLMJudge(provider=j_prov).evaluate(
+        JudgeInput(question="Q", answer="A", context="C")
+    )
+    assert isinstance(j_res, JudgeResult)
+    assert j_res.confidence == pytest.approx(0.91)
+    stored_judge = storage.persist_judge_evaluation(
+        JudgeInput(question="Q", answer="A", context="C"), j_res
+    )
+    j_cal = analyze_persisted_run_confidence(storage, stored_judge.run_id)
+    assert j_cal.total_samples == 1
+    assert j_cal.samples[0].confidence == pytest.approx(0.91)
+
+    # Structural metamorphic checks catch antonym flips & dropped numeric codes
+    antonym = compute_structural_consistency(
+        "HTTP 201 Created means the request succeeded.",
+        "HTTP 201 Deleted means the request failed.",
+    )
+    assert antonym["contradiction"] is True
+    assert antonym["cosine"] > 0.0
+    assert antonym["concept_recall"] is not None
+
+    dropped_num = compute_structural_consistency(
+        "Status 201 means created.",
+        "Status means created.",
+    )
+    assert dropped_num["dropped_numbers"] == ["201"]

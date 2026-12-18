@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import re
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from enum import Enum
@@ -19,6 +21,49 @@ from eval_platform.judge.schemas import JudgeInput, JudgeResult
 _NUMBER_RE = re.compile(r"\b\d+\b")
 _NEGATION_RE = re.compile(r"\b(not|never|no|without|except|must not)\b", re.IGNORECASE)
 _JSON_CONSTRAINT_RE = re.compile(r"\bjson\b", re.IGNORECASE)
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "has",
+        "have",
+        "in",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "were",
+        "will",
+        "with",
+    }
+)
+_ANTONYM_PAIRS: tuple[tuple[str, str], ...] = (
+    ("allow", "deny"),
+    ("allowed", "denied"),
+    ("create", "delete"),
+    ("created", "deleted"),
+    ("valid", "invalid"),
+    ("succeed", "fail"),
+    ("succeeded", "failed"),
+    ("enable", "disable"),
+    ("enabled", "disabled"),
+    ("true", "false"),
+    ("identity", "permissions"),
+)
 
 
 class MetamorphicTransformType(str, Enum):
@@ -49,8 +94,11 @@ class MetamorphicCaseResult(BaseModel):
     required_facts_passed: bool | None = None
     missing_facts: list[str] = Field(default_factory=list)
     token_similarity: float | None = Field(default=None, ge=0.0, le=1.0)
+    cosine_similarity: float | None = Field(default=None, ge=0.0, le=1.0)
+    concept_recall: float | None = Field(default=None, ge=0.0, le=1.0)
     contradiction_detected: bool = False
     judge_relevance_score: int | None = None
+    judge_groundedness_score: int | None = None
     judge_completeness_score: int | None = None
     consistent: bool
     explanation: str
@@ -156,43 +204,105 @@ def validate_transformation(
     return True, None
 
 
+def compute_structural_consistency(
+    original_response: str,
+    transformed_response: str,
+    *,
+    min_similarity: float = 0.2,
+) -> dict[str, Any]:
+    """Compute Jaccard, stopword-filtered cosine, concept recall, entity invariance, and contradiction checks."""
+    orig_tokens = set(re.findall(r"[a-z0-9]+", original_response.lower()))
+    trans_tokens = set(re.findall(r"[a-z0-9]+", transformed_response.lower()))
+    if not orig_tokens and not trans_tokens:
+        jaccard = 1.0
+    elif not orig_tokens or not trans_tokens:
+        jaccard = 0.0
+    else:
+        jaccard = round(len(orig_tokens & trans_tokens) / len(orig_tokens | trans_tokens), 4)
+
+    orig_content = [t for t in re.findall(r"[a-z0-9]+", original_response.lower()) if t not in _STOPWORDS]
+    trans_content = [t for t in re.findall(r"[a-z0-9]+", transformed_response.lower()) if t not in _STOPWORDS]
+
+    cosine = _cosine_similarity(Counter(orig_content), Counter(trans_content))
+    orig_set = set(orig_content)
+    trans_set = set(trans_content)
+    concept_recall = (
+        round(len(orig_set & trans_set) / len(orig_set), 4)
+        if orig_set
+        else 1.0
+    )
+
+    orig_has_neg = bool(_NEGATION_RE.search(original_response))
+    trans_has_neg = bool(_NEGATION_RE.search(transformed_response))
+    neg_flip = orig_has_neg != trans_has_neg and jaccard < 0.85
+
+    antonym_flip = any(
+        ((a in orig_tokens and b in trans_tokens and a not in trans_tokens)
+         or (b in orig_tokens and a in trans_tokens and b not in trans_tokens))
+        for a, b in _ANTONYM_PAIRS
+    )
+
+    orig_nums = set(_NUMBER_RE.findall(original_response))
+    trans_nums = set(_NUMBER_RE.findall(transformed_response))
+    dropped_nums = sorted(orig_nums - trans_nums)
+
+    contradiction = neg_flip or antonym_flip
+
+    reasons: list[str] = []
+    if contradiction:
+        reasons.append(
+            f"Polarity/antonym contradiction detected (jaccard={jaccard:.2f}, cosine={cosine:.2f})."
+        )
+    if dropped_nums:
+        reasons.append(f"Omitted numeric entity/code(s): {', '.join(dropped_nums)}.")
+    if cosine < min_similarity and jaccard < min_similarity:
+        reasons.append(
+            f"Low semantic overlap (jaccard={jaccard:.2f}, cosine={cosine:.2f}, concept_recall={concept_recall:.2f})."
+        )
+    if not reasons:
+        reasons.append(
+            f"Semantically consistent (jaccard={jaccard:.2f}, cosine={cosine:.2f}, concept_recall={concept_recall:.2f})."
+        )
+
+    return {
+        "jaccard": jaccard,
+        "cosine": cosine,
+        "concept_recall": concept_recall,
+        "dropped_numbers": dropped_nums,
+        "contradiction": contradiction,
+        "explanation": " ".join(reasons),
+    }
+
+
 def compute_semantic_consistency(
     original_response: str,
     transformed_response: str,
     *,
     min_similarity: float = 0.2,
 ) -> tuple[float, bool, str]:
-    """Compare response stability via Jaccard overlap and basic negation contradiction check."""
-    orig_tokens = set(re.findall(r"[a-z0-9]+", original_response.lower()))
-    trans_tokens = set(re.findall(r"[a-z0-9]+", transformed_response.lower()))
-    if not orig_tokens and not trans_tokens:
-        similarity = 1.0
-    elif not orig_tokens or not trans_tokens:
-        similarity = 0.0
-    else:
-        similarity = round(len(orig_tokens & trans_tokens) / len(orig_tokens | trans_tokens), 4)
-
-    orig_has_neg = bool(_NEGATION_RE.search(original_response))
-    trans_has_neg = bool(_NEGATION_RE.search(transformed_response))
-    contradiction = orig_has_neg != trans_has_neg and similarity < 0.85
-
-    if contradiction:
-        return (
-            similarity,
-            True,
-            f"Potential polarity contradiction detected between original and variant responses (similarity={similarity:.2f}).",
-        )
-    if similarity < min_similarity:
-        return (
-            similarity,
-            False,
-            f"Low token overlap ({similarity:.2f} < {min_similarity:.2f}) indicates response drift or omissions.",
-        )
-    return (
-        similarity,
-        False,
-        f"Semantically consistent overlap ({similarity:.2f}) with no negation contradiction.",
+    """Compare response stability via Jaccard overlap and polarity contradiction checks."""
+    metrics = compute_structural_consistency(
+        original_response,
+        transformed_response,
+        min_similarity=min_similarity,
     )
+    return (
+        float(metrics["jaccard"]),
+        bool(metrics["contradiction"]),
+        str(metrics["explanation"]),
+    )
+
+
+def _cosine_similarity(left: Counter[str], right: Counter[str]) -> float:
+    if not left or not right:
+        return 0.0 if (left or right) else 1.0
+    shared = set(left) & set(right)
+    dot = sum(left[k] * right[k] for k in shared)
+    norm_l = math.sqrt(sum(v * v for v in left.values()))
+    norm_r = math.sqrt(sum(v * v for v in right.values()))
+    if norm_l == 0.0 or norm_r == 0.0:
+        return 0.0
+    return round(dot / (norm_l * norm_r), 4)
 
 
 def run_metamorphic_suite(
@@ -264,38 +374,54 @@ def run_metamorphic_suite(
             facts_passed = f_res.passed
             missing_facts = list(f_res.details.get("missing", []))
 
-        sim, contradiction, sem_note = compute_semantic_consistency(
+        struct_metrics = compute_structural_consistency(
             baseline_text,
             variant_text,
             min_similarity=min_similarity,
         )
+        sim = float(struct_metrics["jaccard"])
+        cosine = float(struct_metrics["cosine"])
+        concept_recall = float(struct_metrics["concept_recall"])
+        contradiction = bool(struct_metrics["contradiction"])
+        sem_note = str(struct_metrics["explanation"])
 
         j_rel: int | None = None
+        j_grd: int | None = None
         j_cmp: int | None = None
+        judge_entails = True
         if judge is not None:
             j_out = judge.evaluate(
                 JudgeInput(
                     question=orig_case.input,
                     answer=variant_text,
+                    context=baseline_text,
                     reference_answer=baseline_text,
                 )
             )
             if isinstance(j_out, JudgeResult):
                 j_rel = j_out.relevance_score
+                j_grd = j_out.groundedness_score
                 j_cmp = j_out.completeness_score
+                if j_out.flags.has_unsupported_claims or (j_grd is not None and j_grd <= 2):
+                    contradiction = True
+                    judge_entails = False
 
         passed_var = (
             (facts_passed is not False)
             and (not contradiction)
-            and (sim >= min_similarity)
+            and not struct_metrics["dropped_numbers"]
+            and (max(sim, cosine) >= min_similarity)
             and (j_rel is None or j_rel >= 3)
+            and judge_entails
         )
 
         exp_parts = [sem_note]
         if facts_passed is False:
             exp_parts.append(f"Missing required facts: {', '.join(missing_facts)}.")
         if j_rel is not None:
-            exp_parts.append(f"Judge relevance={j_rel}/5, completeness={j_cmp}/5.")
+            exp_parts.append(
+                f"Judge entailment/consistency: R={j_rel}/5, G={j_grd}/5, C={j_cmp}/5."
+            )
 
         results.append(
             MetamorphicCaseResult(
@@ -309,8 +435,11 @@ def run_metamorphic_suite(
                 required_facts_passed=facts_passed,
                 missing_facts=missing_facts,
                 token_similarity=sim,
+                cosine_similarity=cosine,
+                concept_recall=concept_recall,
                 contradiction_detected=contradiction,
                 judge_relevance_score=j_rel,
+                judge_groundedness_score=j_grd,
                 judge_completeness_score=j_cmp,
                 consistent=passed_var,
                 explanation=" ".join(exp_parts),

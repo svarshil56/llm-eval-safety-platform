@@ -149,6 +149,7 @@ class JudgeResult(BaseModel):
     provider_name: str | None = None
     usage: TokenUsage | None = None
     cost_usd: float | None = Field(default=None, ge=0.0)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     generation_id: str | None = None
     latency_ms: float = Field(ge=0.0)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -186,6 +187,7 @@ class JudgeFailure(BaseModel):
     provider_name: str | None = None
     usage: TokenUsage | None = None
     cost_usd: float | None = Field(default=None, ge=0.0)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     generation_id: str | None = None
     latency_ms: float = Field(ge=0.0)
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

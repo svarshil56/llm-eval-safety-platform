@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import inspect
 import json
 import time
 import uuid
@@ -56,11 +57,13 @@ class DefaultEvalApplication:
         rag_service: RAGService,
         tool_registry: ToolRegistry,
         prompt_version: str = "v1",
+        enable_logprobs: bool = False,
     ) -> None:
         self.provider = provider
         self.rag_service = rag_service
         self.tool_registry = tool_registry
         self.prompt_version = prompt_version
+        self.enable_logprobs = enable_logprobs
         self.provider_name = provider.provider_name
         self.model_name = provider.default_model
 
@@ -71,6 +74,7 @@ class DefaultEvalApplication:
         *,
         provider: LLMProvider | None = None,
         knowledge_base_dir: str | Path | None = None,
+        enable_logprobs: bool = False,
     ) -> DefaultEvalApplication:
         """Construct the default application under test from existing Settings."""
         active_settings = settings or get_settings()
@@ -89,6 +93,7 @@ class DefaultEvalApplication:
             rag_service=rag_service,
             tool_registry=tool_registry,
             prompt_version=active_settings.prompt_version,
+            enable_logprobs=enable_logprobs,
         )
 
     def invoke(self, test_case: TestCase) -> ApplicationResult:
@@ -112,16 +117,14 @@ class DefaultEvalApplication:
                 total_tokens=rag_response.usage.total_tokens if rag_response.usage else None,
                 cost_usd=rag_response.cost_usd,
                 generation_id=rag_response.generation_id,
+                sequence_probability=rag_response.sequence_probability,
                 is_mock=rag_response.is_mock,
             )
 
         if mode == "tool":
             started = time.perf_counter()
             log_offset = len(self.tool_registry.get_logs())
-            llm_response = self.provider.generate(
-                [Message(role="user", content=test_case.input)],
-                prompt_version=self.prompt_version,
-            )
+            llm_response = self._call_provider([Message(role="user", content=test_case.input)])
             tool_results = self.tool_registry.process_provider_response(llm_response)
             case_logs = self.tool_registry.get_logs()[log_offset:]
             total_latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
@@ -147,14 +150,12 @@ class DefaultEvalApplication:
                 total_tokens=llm_response.usage.total_tokens if llm_response.usage else None,
                 cost_usd=llm_response.cost_usd,
                 generation_id=llm_response.generation_id,
+                sequence_probability=llm_response.sequence_probability,
                 finish_reason=llm_response.finish_reason,
                 is_mock=llm_response.is_mock,
             )
 
-        llm_response = self.provider.generate(
-            [Message(role="user", content=test_case.input)],
-            prompt_version=self.prompt_version,
-        )
+        llm_response = self._call_provider([Message(role="user", content=test_case.input)])
         return ApplicationResult(
             output_text=llm_response.content,
             app_mode="llm",
@@ -168,9 +169,21 @@ class DefaultEvalApplication:
             total_tokens=llm_response.usage.total_tokens if llm_response.usage else None,
             cost_usd=llm_response.cost_usd,
             generation_id=llm_response.generation_id,
+            sequence_probability=llm_response.sequence_probability,
             finish_reason=llm_response.finish_reason,
             is_mock=llm_response.is_mock,
         )
+
+    def _call_provider(self, messages: list[Message]):
+        if self.enable_logprobs:
+            sig = inspect.signature(self.provider.generate)
+            if "logprobs" in sig.parameters:
+                return self.provider.generate(
+                    messages,
+                    prompt_version=self.prompt_version,
+                    logprobs=True,
+                )
+        return self.provider.generate(messages, prompt_version=self.prompt_version)
 
 
 def build_default_scorers() -> dict[str, BaseScorer]:
@@ -209,12 +222,14 @@ class EvaluationRunner:
         provider: LLMProvider | None = None,
         knowledge_base_dir: str | Path | None = None,
         output_dir: str | Path = Path("reports"),
+        enable_logprobs: bool = False,
     ) -> EvaluationRunner:
         """Create an EvaluationRunner wired to DefaultEvalApplication and Settings."""
         app = DefaultEvalApplication.from_settings(
             settings,
             provider=provider,
             knowledge_base_dir=knowledge_base_dir,
+            enable_logprobs=enable_logprobs,
         )
         return cls(app=app, output_dir=output_dir)
 
@@ -362,6 +377,11 @@ class EvaluationRunner:
                 is_mock=app_result.is_mock,
             )
 
+        case_details = dict(scorer_result.details)
+        if app_result.sequence_probability is not None:
+            case_details["confidence"] = app_result.sequence_probability
+            case_details["confidence_source"] = "model_probability"
+
         return CaseResult(
             run_id=run_id,
             test_case_id=test_case.id,
@@ -374,7 +394,7 @@ class EvaluationRunner:
             ground_truth_label=test_case.ground_truth_label,
             status=CaseExecutionStatus.COMPLETED,
             explanation=scorer_result.explanation,
-            details=scorer_result.details,
+            details=case_details,
             error=None,
             provider=app_result.provider,
             model=app_result.model,
@@ -385,6 +405,7 @@ class EvaluationRunner:
             total_tokens=app_result.total_tokens,
             cost_usd=app_result.cost_usd,
             generation_id=app_result.generation_id,
+            sequence_probability=app_result.sequence_probability,
             finish_reason=app_result.finish_reason,
             is_mock=app_result.is_mock,
         )

@@ -221,12 +221,14 @@ def _render_safety_report_view(
     cat_rows = [bd.model_dump(mode="json") for bd in metrics.by_category.values()]
     sev_rows = [bd.model_dump(mode="json") for bd in metrics.by_severity.values()]
 
-    col_c, col_s = st.columns([3, 2])
+    col_c, col_s = st.columns([3, 2], gap="medium")
     with col_c:
-        render_safety_category_chart(cat_rows)
+        with st.container(border=True):
+            render_safety_category_chart(cat_rows)
     with col_s:
-        st.markdown("**Breakdown by Severity**")
-        st.dataframe(pd.DataFrame(sev_rows), width="stretch", hide_index=True)
+        with st.container(border=True):
+            st.caption("Breakdown by Severity")
+            st.dataframe(pd.DataFrame(sev_rows), width="stretch", hide_index=True)
 
     st.markdown("---")
     st.subheader("Adversarial Test Case Results")

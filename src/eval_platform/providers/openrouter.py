@@ -128,6 +128,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         max_tokens: int | None = None,
         prompt_version: str | None = None,
         response_format: dict[str, Any] | None = None,
+        logprobs: bool = False,
     ) -> LLMResponse:
         """Send a chat completion request to OpenRouter with bounded transient retries."""
         if not messages:
@@ -154,6 +155,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             payload["max_tokens"] = effective_max_tokens
         if response_format is not None:
             payload["response_format"] = response_format
+        if logprobs:
+            payload["logprobs"] = True
 
         headers = {
             "Authorization": f"Bearer {self._api_key.get_secret_value()}",

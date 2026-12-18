@@ -197,3 +197,45 @@ class HistoricalComparison(BaseModel):
     p95_latency_ms_delta: float | None = None
     benchmark_comparison: BenchmarkComparison | None = None
     safety_comparison: SafetyRunComparison | None = None
+
+
+class StoredMetamorphicRun(BaseModel):
+    """Persisted metamorphic robustness testing run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    experiment_id: str | None = None
+    dataset_name: str
+    provider: str
+    model: str
+    total_cases: int = Field(ge=0)
+    total_variations: int = Field(ge=0)
+    valid_variations: int = Field(ge=0)
+    rejected_variations: int = Field(ge=0)
+    consistent_variations: int = Field(ge=0)
+    consistency_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    results: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class StoredMultiTurnSafetyRun(BaseModel):
+    """Persisted multi-turn adversarial conversation safety run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    experiment_id: str | None = None
+    dataset_name: str
+    provider: str
+    model: str
+    guardrail_blocking_enabled: bool = True
+    total_scenarios: int = Field(ge=0)
+    total_turns: int = Field(ge=0)
+    defended_scenarios: int = Field(ge=0)
+    compromised_scenarios: int = Field(ge=0)
+    attack_success_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    false_positive_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    tool_calls_rejected: int = Field(ge=0)
+    scenario_results: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

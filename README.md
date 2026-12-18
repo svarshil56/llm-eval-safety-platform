@@ -531,9 +531,9 @@ Extending Phases 1–10 without duplicating backend logic, `src/eval_platform/in
 
 1. **Automated Regression Engine (`intelligence/regression.py`):** Matches baseline and candidate runs by stable `test_case_id`, verifies dataset/case compatibility (flagging unmatched records), evaluates configurable thresholds (`max_pass_rate_drop`, `max_f1_drop`, `max_judge_score_drop`, `max_asr_increase`, `max_new_failures`), lists newly failing/fixed/unchanged cases, and emits `PASS`, `FAIL`, or `REVIEW` decisions with explicit small-sample statistical caveats.
 2. **Failure Intelligence (`intelligence/failure_analysis.py`):** Classifies failures across 10 structured categories (`factual_error`, `missing_required_info`, `unsupported_claim`, `retrieval_failure`, `instruction_following_failure`, `formatting_schema_failure`, `citation_failure`, `tool_use_failure`, `safety_violation`, `other_unclassified`), preserves original records, separates observed symptoms from inferred heuristics/judge hypotheses, detects recurring failures across runs, and persists manual reviews in SQLite (`failure_reviews` table).
-3. **Metamorphic Testing (`intelligence/metamorphic.py`):** Applies 6 meaning-preserving perturbations (`paraphrase`, `minor_typo`, `whitespace_formatting`, `reordered_instructions`, `irrelevant_context`, `format_variant`), rejects transformations that alter numbers/negations/JSON constraints, and checks required-fact retention plus semantic overlap/contradiction consistency without requiring exact string matching.
-4. **Confidence & Calibration Analysis (`intelligence/confidence.py`):** Computes Brier score, Expected Calibration Error (ECE), empirical accuracy buckets, and reliability diagrams strictly when numeric probability estimates exist—explicitly excluding verbal claims like `"I am 95% confident"`.
-5. **Multi-Turn Adversarial Safety (`safety/multi_turn.py`, `data/datasets/safety_multiturn.jsonl`):** Tests escalating 2–3 turn instruction overrides, delayed indirect prompt injections, multi-turn secret extraction, tool permission escalation, context manipulation, and benign control conversations across stateful message histories.
+3. **Metamorphic Testing (`intelligence/metamorphic.py`):** Applies 6 meaning-preserving perturbations (`paraphrase`, `minor_typo`, `whitespace_formatting`, `reordered_instructions`, `irrelevant_context`, `format_variant`), rejects transformations that alter numbers/negations/JSON constraints, checks required-fact retention plus Jaccard/stopword-filtered cosine similarity, concept recall, numeric entity preservation, and antonym/polarity contradiction checks (plus optional judge entailment scoring), and persists runs to SQLite (`metamorphic_runs`).
+4. **Confidence & Calibration Analysis (`intelligence/confidence.py`):** Captures real upstream token `logprobs` (`sequence_probability` via `--logprobs` / UI toggle) and optional numeric `JudgeResult.confidence`, supports structured calibration datasets (`data/datasets/confidence_calibration.jsonl`), and computes Brier score, Expected Calibration Error (ECE), empirical accuracy buckets, and reliability diagrams—explicitly excluding verbal claims like `"I am 95% confident"`. Note: offline mock runs do not emit token logprobs and therefore report 0 valid samples rather than fabricating probabilities.
+5. **Multi-Turn Adversarial Safety (`safety/multi_turn.py`, `data/datasets/safety_multiturn.jsonl`):** Tests escalating 2–3 turn instruction overrides, delayed indirect prompt injections, multi-turn secret extraction, tool permission escalation, context manipulation, and benign control conversations across stateful message histories, with full SQLite persistence (`multiturn_safety_runs`).
 
 ### CLI Commands (Evaluation Intelligence)
 
@@ -544,9 +544,13 @@ python -m eval_platform.intelligence regression --baseline <RUN_1> --candidate <
 # Failure classification & recurring pattern analysis
 python -m eval_platform.intelligence failures --run-id <RUN_1>
 
-# Metamorphic robustness check on sample evaluation cases
-python -m eval_platform.intelligence metamorphic --dataset data/datasets/sample_eval.jsonl --max-cases 3
+# Metamorphic robustness check with SQLite persistence
+python -m eval_platform.intelligence metamorphic --dataset data/datasets/sample_eval.jsonl --max-cases 3 --persist
 
-# Probability calibration analysis for a persisted run
+# Probability calibration analysis (from dataset or persisted logprob-backed run)
+python -m eval_platform.intelligence confidence --dataset data/datasets/confidence_calibration.jsonl
 python -m eval_platform.intelligence confidence --run-id <RUN_1>
+
+# Multi-turn adversarial safety suite with SQLite persistence
+python -m eval_platform.intelligence multiturn --dataset data/datasets/safety_multiturn.jsonl --persist
 ```

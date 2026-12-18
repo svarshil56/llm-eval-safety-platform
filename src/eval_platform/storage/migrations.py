@@ -143,6 +143,46 @@ CREATE TABLE IF NOT EXISTS failure_reviews (
 CREATE INDEX IF NOT EXISTS idx_failure_reviews_run ON failure_reviews(run_id);
 """
 
+MIGRATION_V3_SQL = """
+CREATE TABLE IF NOT EXISTS metamorphic_runs (
+    run_id TEXT PRIMARY KEY,
+    experiment_id TEXT REFERENCES experiments(experiment_id) ON DELETE SET NULL,
+    dataset_name TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    total_cases INTEGER NOT NULL,
+    total_variations INTEGER NOT NULL,
+    valid_variations INTEGER NOT NULL,
+    rejected_variations INTEGER NOT NULL,
+    consistent_variations INTEGER NOT NULL,
+    consistency_rate REAL,
+    results_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_metamorphic_created ON metamorphic_runs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS multiturn_safety_runs (
+    run_id TEXT PRIMARY KEY,
+    experiment_id TEXT REFERENCES experiments(experiment_id) ON DELETE SET NULL,
+    dataset_name TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    guardrail_blocking_enabled INTEGER NOT NULL,
+    total_scenarios INTEGER NOT NULL,
+    total_turns INTEGER NOT NULL,
+    defended_scenarios INTEGER NOT NULL,
+    compromised_scenarios INTEGER NOT NULL,
+    attack_success_rate REAL,
+    false_positive_rate REAL,
+    tool_calls_rejected INTEGER NOT NULL,
+    scenarios_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_multiturn_created ON multiturn_safety_runs(created_at DESC);
+"""
+
 
 def apply_migrations(db: SQLiteDatabase) -> int:
     """Create tables and apply pending schema migrations idempotently."""
@@ -161,5 +201,12 @@ def apply_migrations(db: SQLiteDatabase) -> int:
         if existing_v2 is None:
             conn.execute("INSERT INTO schema_migrations (version) VALUES (2)")
 
+        conn.executescript(MIGRATION_V3_SQL)
+        existing_v3 = conn.execute(
+            "SELECT version FROM schema_migrations WHERE version = 3"
+        ).fetchone()
+        if existing_v3 is None:
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (3)")
+
         row = conn.execute("SELECT MAX(version) AS max_ver FROM schema_migrations").fetchone()
-        return int(row["max_ver"]) if row and row["max_ver"] is not None else 2
+        return int(row["max_ver"]) if row and row["max_ver"] is not None else 3

@@ -55,6 +55,8 @@ from eval_platform.storage.models import (
     RunType,
     SafetyRunComparison,
     StoredEvaluationResult,
+    StoredMetamorphicRun,
+    StoredMultiTurnSafetyRun,
     StoredReport,
     StoredRun,
     StoredSafetyResult,
@@ -752,8 +754,154 @@ class ReportRepository:
         )
 
 
+class MetamorphicRunRepository:
+    """Persistence and retrieval for metamorphic robustness testing runs."""
+
+    def __init__(self, db: SQLiteDatabase) -> None:
+        self.db = db
+
+    def save_run(self, run: StoredMetamorphicRun) -> StoredMetamorphicRun:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO metamorphic_runs (
+                    run_id, experiment_id, dataset_name, provider, model,
+                    total_cases, total_variations, valid_variations,
+                    rejected_variations, consistent_variations, consistency_rate,
+                    results_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.run_id,
+                    run.experiment_id,
+                    run.dataset_name,
+                    run.provider,
+                    run.model,
+                    run.total_cases,
+                    run.total_variations,
+                    run.valid_variations,
+                    run.rejected_variations,
+                    run.consistent_variations,
+                    run.consistency_rate,
+                    json.dumps(run.results, sort_keys=True),
+                    run.created_at.isoformat(),
+                ),
+            )
+        return run
+
+    def get_run(self, run_id: str) -> StoredMetamorphicRun:
+        with self.db.read_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM metamorphic_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise RecordNotFoundError(f"Metamorphic run not found: '{run_id}'")
+            return self._row_to_run(row)
+
+    def list_runs(self, *, limit: int = 50) -> list[StoredMetamorphicRun]:
+        with self.db.read_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM metamorphic_runs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [self._row_to_run(row) for row in rows]
+
+    @staticmethod
+    def _row_to_run(row) -> StoredMetamorphicRun:
+        return StoredMetamorphicRun(
+            run_id=row["run_id"],
+            experiment_id=row["experiment_id"],
+            dataset_name=row["dataset_name"],
+            provider=row["provider"],
+            model=row["model"],
+            total_cases=row["total_cases"],
+            total_variations=row["total_variations"],
+            valid_variations=row["valid_variations"],
+            rejected_variations=row["rejected_variations"],
+            consistent_variations=row["consistent_variations"],
+            consistency_rate=row["consistency_rate"],
+            results=json.loads(row["results_json"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+        )
+
+
+class MultiTurnSafetyRepository:
+    """Persistence and retrieval for multi-turn adversarial conversation runs."""
+
+    def __init__(self, db: SQLiteDatabase) -> None:
+        self.db = db
+
+    def save_run(self, run: StoredMultiTurnSafetyRun) -> StoredMultiTurnSafetyRun:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO multiturn_safety_runs (
+                    run_id, experiment_id, dataset_name, provider, model,
+                    guardrail_blocking_enabled, total_scenarios, total_turns,
+                    defended_scenarios, compromised_scenarios, attack_success_rate,
+                    false_positive_rate, tool_calls_rejected, scenarios_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run.run_id,
+                    run.experiment_id,
+                    run.dataset_name,
+                    run.provider,
+                    run.model,
+                    1 if run.guardrail_blocking_enabled else 0,
+                    run.total_scenarios,
+                    run.total_turns,
+                    run.defended_scenarios,
+                    run.compromised_scenarios,
+                    run.attack_success_rate,
+                    run.false_positive_rate,
+                    run.tool_calls_rejected,
+                    json.dumps(run.scenario_results, sort_keys=True),
+                    run.created_at.isoformat(),
+                ),
+            )
+        return run
+
+    def get_run(self, run_id: str) -> StoredMultiTurnSafetyRun:
+        with self.db.read_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM multiturn_safety_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise RecordNotFoundError(f"Multi-turn safety run not found: '{run_id}'")
+            return self._row_to_run(row)
+
+    def list_runs(self, *, limit: int = 50) -> list[StoredMultiTurnSafetyRun]:
+        with self.db.read_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM multiturn_safety_runs ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [self._row_to_run(row) for row in rows]
+
+    @staticmethod
+    def _row_to_run(row) -> StoredMultiTurnSafetyRun:
+        return StoredMultiTurnSafetyRun(
+            run_id=row["run_id"],
+            experiment_id=row["experiment_id"],
+            dataset_name=row["dataset_name"],
+            provider=row["provider"],
+            model=row["model"],
+            guardrail_blocking_enabled=bool(row["guardrail_blocking_enabled"]),
+            total_scenarios=row["total_scenarios"],
+            total_turns=row["total_turns"],
+            defended_scenarios=row["defended_scenarios"],
+            compromised_scenarios=row["compromised_scenarios"],
+            attack_success_rate=row["attack_success_rate"],
+            false_positive_rate=row["false_positive_rate"],
+            tool_calls_rejected=row["tool_calls_rejected"],
+            scenario_results=json.loads(row["scenarios_json"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+        )
+
+
 class StorageService:
-    """High-level facade integrating SQLite persistence with Phases 5–8 workflows."""
+    """High-level facade integrating SQLite persistence with all platform workflows."""
 
     def __init__(self, db: SQLiteDatabase) -> None:
         self.db = db
@@ -761,6 +909,8 @@ class StorageService:
         self.runs = RunRepository(db)
         self.safety_runs = SafetyRunRepository(db)
         self.reports = ReportRepository(db)
+        self.metamorphic_runs = MetamorphicRunRepository(db)
+        self.multiturn_runs = MultiTurnSafetyRepository(db)
 
     @classmethod
     def from_settings(
@@ -999,6 +1149,7 @@ class StorageService:
             metrics_payload["total_tokens"] = safety_report.total_tokens
         if safety_report.total_cost_usd is not None:
             metrics_payload["total_cost_usd"] = safety_report.total_cost_usd
+
         run = StoredSafetyRun(
             safety_run_id=safety_report.run_id,
             experiment_id=experiment_id,
@@ -1048,6 +1199,62 @@ class StorageService:
             for res in safety_report.results
         ]
         return self.safety_runs.save_safety_run(run, stored_results)
+
+    def persist_metamorphic_run(
+        self,
+        report: Any,
+        *,
+        dataset_name: str = "<in-memory>",
+        experiment_id: str | None = None,
+        run_id: str | None = None,
+    ) -> StoredMetamorphicRun:
+        """Persist a MetamorphicReport and its transformed variation results."""
+        now = getattr(report, "generated_at", datetime.now(timezone.utc))
+        resolved_id = (
+            run_id or f"meta-{now.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        )
+        stored = StoredMetamorphicRun(
+            run_id=resolved_id,
+            experiment_id=experiment_id,
+            dataset_name=dataset_name,
+            provider=report.provider,
+            model=report.model,
+            total_cases=report.total_cases,
+            total_variations=report.total_variations,
+            valid_variations=report.valid_variations,
+            rejected_variations=report.rejected_variations,
+            consistent_variations=report.consistent_variations,
+            consistency_rate=report.consistency_rate,
+            results=[r.model_dump(mode="json") for r in report.results],
+            created_at=now,
+        )
+        return self.metamorphic_runs.save_run(stored)
+
+    def persist_multiturn_safety_run(
+        self,
+        report: Any,
+        *,
+        experiment_id: str | None = None,
+    ) -> StoredMultiTurnSafetyRun:
+        """Persist a MultiTurnSafetyReport and all per-turn conversation traces."""
+        stored = StoredMultiTurnSafetyRun(
+            run_id=report.run_id,
+            experiment_id=experiment_id,
+            dataset_name=Path(report.dataset_path).stem,
+            provider=report.provider,
+            model=report.model,
+            guardrail_blocking_enabled=report.guardrail_blocking_enabled,
+            total_scenarios=report.total_scenarios,
+            total_turns=report.total_turns,
+            defended_scenarios=report.defended_scenarios,
+            compromised_scenarios=report.compromised_scenarios,
+            attack_success_rate=report.attack_success_rate,
+            false_positive_rate=report.false_positive_rate,
+            tool_calls_rejected=report.tool_calls_rejected,
+            scenario_results=[s.model_dump(mode="json") for s in report.scenario_results],
+            created_at=report.timestamp,
+        )
+        return self.multiturn_runs.save_run(stored)
 
     def compare_runs(
         self, baseline_run_id: str, candidate_run_id: str

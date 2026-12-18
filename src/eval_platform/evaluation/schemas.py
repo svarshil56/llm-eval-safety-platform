@@ -49,6 +49,7 @@ class ApplicationResult(BaseModel):
     total_tokens: int | None = Field(default=None, ge=0)
     cost_usd: float | None = Field(default=None, ge=0.0)
     generation_id: str | None = None
+    sequence_probability: float | None = Field(default=None, ge=0.0, le=1.0)
     finish_reason: str | None = None
     is_mock: bool = False
     retrieved_doc_ids: list[str] = Field(default_factory=list)
@@ -62,6 +63,7 @@ class ApplicationResult(BaseModel):
     total_tokens: int | None = Field(default=None, ge=0)
     cost_usd: float | None = Field(default=None, ge=0.0)
     generation_id: str | None = None
+    sequence_probability: float | None = Field(default=None, ge=0.0, le=1.0)
     finish_reason: str | None = None
     is_mock: bool = False
 
@@ -93,6 +95,7 @@ class CaseResult(BaseModel):
     total_tokens: int | None = Field(default=None, ge=0)
     cost_usd: float | None = Field(default=None, ge=0.0)
     generation_id: str | None = None
+    sequence_probability: float | None = Field(default=None, ge=0.0, le=1.0)
     finish_reason: str | None = None
     is_mock: bool = False
 

@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from eval_platform.config import Settings, get_settings
 from eval_platform.judge.mock_judge import MockJudge
@@ -58,6 +58,7 @@ class _RawJudgePayload(BaseModel):
     explanations: DimensionExplanations
     overall_summary: NonEmptyStr
     flags: _RawJudgeFlags
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 _JUDGE_RESPONSE_FORMAT: dict[str, Any] = {
@@ -112,6 +113,7 @@ _JUDGE_RESPONSE_FORMAT: dict[str, Any] = {
                         "has_missing_information": {"type": "boolean"},
                     },
                 },
+                "confidence": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
             },
         },
     },
@@ -189,6 +191,7 @@ def parse_judge_output(
         provider_name=provider_name,
         usage=usage,
         cost_usd=cost_usd,
+        confidence=payload.confidence,
         generation_id=generation_id,
         latency_ms=latency_ms,
     )

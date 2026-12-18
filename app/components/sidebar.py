@@ -1,7 +1,8 @@
-"""Sidebar navigation, database path selector, and safe runtime summary."""
+"""Sidebar navigation, database path selector, and compact safe runtime card."""
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 
 import streamlit as st
@@ -19,8 +20,15 @@ def render_sidebar() -> tuple[str, str]:
         st.session_state["db_path_str"] = str(base_settings.database_path)
 
     with st.sidebar:
-        st.markdown("### LLM Eval & Safety Platform")
-        st.caption("Evaluation, LLM-as-a-Judge, Adversarial Safety & Experiment Tracking")
+        st.markdown(
+            """
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-title">🛡️ LLM Eval &amp; Safety</div>
+                <div class="sidebar-brand-sub">Evaluation, Judge, Safety &amp; Intelligence Suite</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         st.divider()
 
         selected_page = st.radio(
@@ -30,28 +38,11 @@ def render_sidebar() -> tuple[str, str]:
             if st.session_state["nav_page"] in PAGE_NAMES
             else 0,
             key="sidebar_nav_radio",
+            label_visibility="collapsed",
         )
         st.session_state["nav_page"] = selected_page
 
-        st.divider()
-        st.markdown("#### Storage & Runtime")
-        db_input = st.text_input(
-            "SQLite Database Path",
-            value=st.session_state["db_path_str"],
-            help="Path passed to StorageService; uses SQLite without modifying secrets.",
-        )
-        cleaned_db = db_input.strip() or str(base_settings.database_path)
-        st.session_state["db_path_str"] = cleaned_db
-
-        if st.button("Initialize / Verify Schema", width="stretch"):
-            try:
-                storage = get_storage_service(db_path=cleaned_db)
-                version = storage.initialize()
-                st.success(f"SQLite ready (schema v{version}).")
-            except StorageError as exc:
-                st.error(f"Database init failed: {exc}")
-
-        active_settings = build_runtime_settings(db_path=cleaned_db)
+        active_settings = build_runtime_settings(db_path=st.session_state["db_path_str"])
         effective_mode = active_settings.resolve_provider_mode()
         mode_labels = {
             "mock": "Mock (Offline)",
@@ -59,16 +50,41 @@ def render_sidebar() -> tuple[str, str]:
             "openai_compatible": "OpenAI-Compatible",
         }
         mode_label = mode_labels.get(effective_mode, effective_mode)
+        key_state = "Configured" if active_settings.has_active_api_key() else "Not set"
+        db_ready = "Ready" if Path(st.session_state["db_path_str"]).exists() else "Auto on write"
+
         st.markdown(
-            f"**Default Provider:** `{mode_label}`  \n"
-            f"**Main Model:** `{active_settings.resolve_main_model()}`  \n"
-            f"**Judge Model:** `{active_settings.resolve_judge_model()}`  \n"
-            f"**Prompt Version:** `{active_settings.prompt_version}`  \n"
-            f"**Active Key Set:** `{'Yes' if active_settings.has_active_api_key() else 'No'}`  \n"
-            f"**DB Exists:** `{'Yes' if Path(cleaned_db).exists() else 'No (auto-created on write)'}`"
-        )
-        st.caption(
-            "Secrets are read solely from environment/.env and are never displayed or saved in SQLite."
+            f"""
+            <div class="runtime-status-card">
+                <div class="runtime-kv"><span>Mode</span><code>{html.escape(mode_label)}</code></div>
+                <div class="runtime-kv"><span>Main Model</span><code title="{html.escape(active_settings.resolve_main_model())}">{html.escape(active_settings.resolve_main_model())}</code></div>
+                <div class="runtime-kv"><span>Judge Model</span><code title="{html.escape(active_settings.resolve_judge_model())}">{html.escape(active_settings.resolve_judge_model())}</code></div>
+                <div class="runtime-kv"><span>API Key</span><code>{key_state}</code></div>
+                <div class="runtime-kv"><span>SQLite DB</span><code>{db_ready}</code></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-    return selected_page, cleaned_db
+        with st.expander("Storage & Runtime Settings", expanded=False):
+            db_input = st.text_input(
+                "SQLite Database Path",
+                value=st.session_state["db_path_str"],
+                help="Path passed to StorageService; uses SQLite without modifying secrets.",
+            )
+            cleaned_db = db_input.strip() or str(base_settings.database_path)
+            st.session_state["db_path_str"] = cleaned_db
+
+            if st.button("Initialize / Verify Schema", width="stretch"):
+                try:
+                    storage = get_storage_service(db_path=cleaned_db)
+                    version = storage.initialize()
+                    st.success(f"SQLite ready (schema v{version}).")
+                except StorageError as exc:
+                    st.error(f"Database init failed: {exc}")
+
+            st.caption(
+                f"Prompt version: `{active_settings.prompt_version}` · Secrets stay strictly in `.env`."
+            )
+
+    return selected_page, st.session_state["db_path_str"]
