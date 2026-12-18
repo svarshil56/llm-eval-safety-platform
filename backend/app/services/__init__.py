@@ -32,9 +32,12 @@ from backend.app.services.intelligence_service import (
 )
 from backend.app.services.job_manager import BackgroundJobManager, JobRecord, job_manager
 from backend.app.services.judge_service import (
+    evaluate_ensemble_judge,
+    evaluate_pairwise_judge,
     evaluate_single_judge,
     get_calibration_notice,
     get_rubric_spec,
+    run_judge_bias_audit_service,
     run_judge_calibration_suite,
 )
 from backend.app.services.openrouter_catalog import (
@@ -76,6 +79,8 @@ __all__ = [
     "compare_runs_by_id",
     "count_dataset_cases",
     "create_tracked_experiment",
+    "evaluate_ensemble_judge",
+    "evaluate_pairwise_judge",
     "evaluate_raw_confidence_service",
     "evaluate_single_judge",
     "export_reports_for_run",
@@ -101,6 +106,7 @@ __all__ = [
     "run_confidence_for_run_service",
     "run_dataset_evaluation",
     "run_interactive_evaluation",
+    "run_judge_bias_audit_service",
     "run_judge_calibration_suite",
     "run_metamorphic_service",
     "run_multiturn_safety_service",

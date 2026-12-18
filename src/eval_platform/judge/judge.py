@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from eval_platform.config import Settings, get_settings
 from eval_platform.judge.mock_judge import MockJudge
-from eval_platform.judge.prompts import build_judge_messages
+from eval_platform.judge.prompts import build_judge_messages, build_pairwise_judge_messages
 from eval_platform.judge.schemas import (
     DimensionExplanations,
     GroundednessStatus,
@@ -22,6 +22,9 @@ from eval_platform.judge.schemas import (
     JudgeInput,
     JudgeResult,
     NonEmptyStr,
+    PairwiseJudgeInput,
+    PairwiseJudgeResult,
+    PairwiseWinner,
     StrictRubricScore,
 )
 from eval_platform.providers import (
@@ -60,6 +63,37 @@ class _RawJudgePayload(BaseModel):
     overall_summary: NonEmptyStr
     flags: _RawJudgeFlags
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class _RawPairwisePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    winner: PairwiseWinner
+    rationale: NonEmptyStr
+    score_a: float | None = Field(default=None, ge=1.0, le=5.0)
+    score_b: float | None = Field(default=None, ge=1.0, le=5.0)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+_PAIRWISE_RESPONSE_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "llm_pairwise_judge",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["winner", "rationale", "score_a", "score_b", "confidence"],
+            "properties": {
+                "winner": {"type": "string", "enum": ["A", "B", "tie"]},
+                "rationale": {"type": "string"},
+                "score_a": {"type": ["number", "null"], "minimum": 1.0, "maximum": 5.0},
+                "score_b": {"type": ["number", "null"], "minimum": 1.0, "maximum": 5.0},
+                "confidence": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+            },
+        },
+    },
+}
 
 
 _JUDGE_RESPONSE_FORMAT: dict[str, Any] = {
@@ -324,6 +358,87 @@ class LLMJudge:
             result.latency_ms,
         )
         return result
+
+    def evaluate_pairwise(
+        self, pairwise_input: PairwiseJudgeInput
+    ) -> PairwiseJudgeResult | JudgeFailure:
+        """Compare Candidate A vs. Candidate B using the configured LLMProvider."""
+        started = time.perf_counter()
+        messages = build_pairwise_judge_messages(pairwise_input)
+
+        try:
+            if (
+                self.use_structured_output
+                and isinstance(self.provider, OpenRouterProvider)
+            ):
+                try:
+                    llm_response = self.provider.generate(
+                        messages,
+                        temperature=0.0,
+                        prompt_version=f"{self.prompt_version}-pairwise",
+                        response_format=_PAIRWISE_RESPONSE_FORMAT,
+                    )
+                except ProviderHTTPError as http_exc:
+                    if http_exc.status_code == 400:
+                        llm_response = self.provider.generate(
+                            messages,
+                            temperature=0.0,
+                            prompt_version=f"{self.prompt_version}-pairwise",
+                        )
+                    else:
+                        raise
+            else:
+                llm_response = self.provider.generate(
+                    messages,
+                    temperature=0.0,
+                    prompt_version=f"{self.prompt_version}-pairwise",
+                )
+        except (ProviderError, ValueError) as exc:
+            latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+            return JudgeFailure(
+                error_category="provider_error",
+                error_message=str(exc),
+                diagnostics={"exception_type": type(exc).__name__},
+                judge_model=self.model_name,
+                evaluation_method=self.evaluation_method,
+                latency_ms=latency_ms,
+            )
+
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        cleaned = llm_response.content.strip()
+        fence_match = _CODE_FENCE_RE.match(cleaned)
+        if fence_match:
+            cleaned = fence_match.group(1).strip()
+        try:
+            parsed: Any = json.loads(cleaned)
+            if not isinstance(parsed, dict):
+                raise JudgeOutputValidationError("Pairwise judge output JSON must be an object.")
+            payload = _RawPairwisePayload.model_validate(parsed)
+        except (json.JSONDecodeError, ValidationError, JudgeOutputValidationError) as exc:
+            return JudgeFailure(
+                error_category="invalid_judge_output",
+                error_message=f"Pairwise judge validation failed: {exc}",
+                diagnostics={"raw_preview": llm_response.content[:200]},
+                judge_model=llm_response.model,
+                evaluation_method=self.evaluation_method,
+                latency_ms=latency_ms,
+            )
+
+        return PairwiseJudgeResult(
+            winner=payload.winner,
+            rationale=payload.rationale,
+            score_a=payload.score_a,
+            score_b=payload.score_b,
+            confidence=payload.confidence,
+            judge_model=llm_response.model,
+            evaluation_method=self.evaluation_method,
+            provider_name=llm_response.provider,
+            usage=llm_response.usage,
+            cost_usd=llm_response.cost_usd,
+            generation_id=llm_response.generation_id,
+            latency_ms=latency_ms,
+            is_mock=False,
+        )
 
 
 def create_judge(

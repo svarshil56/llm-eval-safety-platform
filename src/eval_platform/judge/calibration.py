@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from eval_platform.judge.agreement import cohens_kappa, spearman_correlation
 from eval_platform.judge.judge import LLMJudge
 from eval_platform.judge.mock_judge import MockJudge
 from eval_platform.judge.schemas import (
@@ -19,10 +20,10 @@ from eval_platform.judge.schemas import (
 )
 
 CALIBRATION_LIMITATIONS_NOTICE = (
-    "Calibration examples are illustrative manually prepared annotations, not "
-    "independently verified expert labels. A small 10-example dataset does not prove "
-    "judge reliability; LLM-as-a-Judge can exhibit verbosity/position bias, prompt "
-    "sensitivity, and inconsistency, so human review remains essential."
+    "Calibration examples are synthetic, illustrative manually prepared annotations, "
+    "not independently verified expert labels. Even with 100+ synthetic rows, agreement "
+    "metrics only validate rubric alignment on this synthetic distribution; LLM-as-a-Judge "
+    "can still exhibit verbosity, position, or self-preference bias, so human review remains essential."
 )
 
 
@@ -197,6 +198,14 @@ def run_calibration(
         )
 
     evaluated_count = len(examples) - failed_count
+    rel_human = [it.human_relevance_score for it in items if it.status == "ok" and it.judge_relevance_score is not None]
+    rel_judge = [it.judge_relevance_score for it in items if it.status == "ok" and it.judge_relevance_score is not None]
+    grd_human = [it.human_groundedness_score for it in items if it.status == "ok" and it.groundedness_comparable and it.human_groundedness_score is not None and it.judge_groundedness_score is not None]
+    grd_judge = [it.judge_groundedness_score for it in items if it.status == "ok" and it.groundedness_comparable and it.human_groundedness_score is not None and it.judge_groundedness_score is not None]
+    cmp_human = [it.human_completeness_score for it in items if it.status == "ok" and it.judge_completeness_score is not None]
+    cmp_judge = [it.judge_completeness_score for it in items if it.status == "ok" and it.judge_completeness_score is not None]
+
+    rubric_labels = (1, 2, 3, 4, 5)
     return CalibrationReport(
         dataset_path=dataset_label,
         evaluation_method=judge.evaluation_method,
@@ -212,6 +221,12 @@ def run_calibration(
         relevance_exact_agreements=rel_exact,
         groundedness_exact_agreements=grd_exact,
         completeness_exact_agreements=cmp_exact,
+        relevance_cohens_kappa=cohens_kappa(rel_human, rel_judge, labels=rubric_labels),
+        groundedness_cohens_kappa=cohens_kappa(grd_human, grd_judge, labels=rubric_labels),
+        completeness_cohens_kappa=cohens_kappa(cmp_human, cmp_judge, labels=rubric_labels),
+        relevance_spearman=spearman_correlation(rel_human, rel_judge),
+        groundedness_spearman=spearman_correlation(grd_human, grd_judge),
+        completeness_spearman=spearman_correlation(cmp_human, cmp_judge),
         significant_disagreement_ids=significant_ids,
         limitations_notice=CALIBRATION_LIMITATIONS_NOTICE,
         items=items,

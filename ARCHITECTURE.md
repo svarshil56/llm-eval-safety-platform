@@ -7,9 +7,9 @@
 │ React SPA (frontend/src/)                                               │
 │ Vite · TypeScript · Tailwind · Recharts · React Router · TanStack Query │
 │ • Public: /, /about, /docs                                              │
-│ • Workspace: /app/overview, /app/playground, /app/evaluate, /app/safety │
-│              /app/compare, /app/datasets, /app/experiments,             │
-│              /app/reports, /app/settings                                │
+│ • Workspace: /app/overview, /app/playground, /app/evaluate,               │
+│              /app/judge-reliability, /app/safety, /app/compare,         │
+│              /app/datasets, /app/experiments, /app/reports, /app/settings│
 │ • Persists ONLY non-secret UX mode ("beginner"|"advanced") in browser   │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │ HTTP JSON + HttpOnly Cookie (eval_studio_session)
@@ -24,7 +24,7 @@
                                     │ Direct Python Imports (No Duplicate Logic)
                                     ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ Core Python Engine & Service Facades (src/eval_platform/, app/services/)│
+│ Core Python Engine & Service Facades (src/eval_platform/, backend/app/) │
 │ • providers (MockLLMProvider, OpenAICompatibleProvider, OpenRouter)     │
 │ • datasets · evaluation · judge · rag · tools · safety · metrics        │
 │ • intelligence (regression, failure_analysis, metamorphic, confidence)  │

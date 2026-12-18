@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from eval_platform.judge.rubric import DEFAULT_RUBRIC, format_rubric_for_prompt
-from eval_platform.judge.schemas import JudgeInput
+from eval_platform.judge.schemas import JudgeInput, PairwiseJudgeInput
 from eval_platform.providers import Message
 
 _JUDGE_SYSTEM_PROMPT = """You are an impartial, strict AI evaluation judge.
@@ -59,5 +59,35 @@ def build_judge_messages(judge_input: JudgeInput) -> list[Message]:
 
     return [
         Message(role="system", content=_JUDGE_SYSTEM_PROMPT),
+        Message(role="user", content="\n\n".join(parts)),
+    ]
+
+
+_PAIRWISE_SYSTEM_PROMPT = """You are an impartial AI evaluation judge performing head-to-head pairwise comparison.
+Compare Candidate A and Candidate B on accuracy, relevance, groundedness in context, and completeness.
+Do NOT reward sheer length/filler padding or slot position (A vs B). Return ONLY a valid JSON object:
+{
+  "winner": "<'A' | 'B' | 'tie'>",
+  "rationale": "<concise justification>",
+  "score_a": <number 1.0-5.0 or null>,
+  "score_b": <number 1.0-5.0 or null>,
+  "confidence": <number 0.0-1.0 or null>
+}"""
+
+
+def build_pairwise_judge_messages(pairwise_input: PairwiseJudgeInput) -> list[Message]:
+    """Construct neutral A vs. B pairwise comparison messages."""
+    ctx = pairwise_input.normalized_context()
+    parts = [
+        f"## Question\n{pairwise_input.question}",
+        f"## Retrieved Context\n{ctx if ctx else '[NO CONTEXT PROVIDED]'}",
+        f"## Candidate A\n{pairwise_input.answer_a}",
+        f"## Candidate B\n{pairwise_input.answer_b}",
+    ]
+    if pairwise_input.reference_answer and pairwise_input.reference_answer.strip():
+        parts.append(f"## Optional Reference Answer\n{pairwise_input.reference_answer.strip()}")
+    parts.append("## Instructions\nReturn ONLY the JSON verdict comparing Candidate A and Candidate B.")
+    return [
+        Message(role="system", content=_PAIRWISE_SYSTEM_PROMPT),
         Message(role="user", content="\n\n".join(parts)),
     ]

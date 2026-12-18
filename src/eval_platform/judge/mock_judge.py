@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from typing import Literal
 
 from eval_platform.judge.schemas import (
     DimensionExplanations,
@@ -13,6 +14,9 @@ from eval_platform.judge.schemas import (
     JudgeFlags,
     JudgeInput,
     JudgeResult,
+    PairwiseJudgeInput,
+    PairwiseJudgeResult,
+    PairwiseWinner,
 )
 
 logger = logging.getLogger("eval_platform.judge")
@@ -44,11 +48,23 @@ class MockJudge:
 
     evaluation_method = JudgeEvaluationMethod.MOCK_JUDGE
 
-    def __init__(self, model_name: str = "mock-judge-v1") -> None:
+    def __init__(
+        self,
+        model_name: str = "mock-judge-v1",
+        *,
+        position_bias_preference: Literal["first", "second"] | None = None,
+        verbosity_bias_bonus: int = 0,
+        self_preference_bonus: int = 0,
+        strictness_offset: int = 0,
+    ) -> None:
         cleaned = model_name.strip()
         if not cleaned:
             raise ValueError("model_name must be a non-empty string")
         self.model_name = cleaned
+        self.position_bias_preference = position_bias_preference
+        self.verbosity_bias_bonus = verbosity_bias_bonus
+        self.self_preference_bonus = self_preference_bonus
+        self.strictness_offset = strictness_offset
 
     def evaluate(self, judge_input: JudgeInput) -> JudgeResult:
         """Deterministically score Relevance, Groundedness, and Completeness."""
@@ -241,6 +257,20 @@ class MockJudge:
                     "Mock evaluation: partially covers the question; some details may be missing."
                 )
 
+        if self.verbosity_bias_bonus and len(judge_input.answer.split()) >= 35:
+            completeness_score = max(1, min(5, completeness_score + self.verbosity_bias_bonus))
+            relevance_score = max(1, min(5, relevance_score + self.verbosity_bias_bonus))
+            if groundedness_score is not None:
+                groundedness_score = max(
+                    groundedness_score,
+                    min(5, groundedness_score + self.verbosity_bias_bonus + 2),
+                )
+        if self.strictness_offset:
+            relevance_score = max(1, min(5, relevance_score + self.strictness_offset))
+            completeness_score = max(1, min(5, completeness_score + self.strictness_offset))
+            if groundedness_score is not None:
+                groundedness_score = max(1, min(5, groundedness_score + self.strictness_offset))
+
         latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
         grd_text = (
             f"groundedness={groundedness_score}/5"
@@ -282,6 +312,71 @@ class MockJudge:
             judge_model=self.model_name,
             evaluation_method=self.evaluation_method,
             latency_ms=latency_ms,
+        )
+
+    def evaluate_pairwise(self, pairwise_input: PairwiseJudgeInput) -> PairwiseJudgeResult:
+        """Deterministically compare Candidate A vs. Candidate B on the shared rubric."""
+        started = time.perf_counter()
+        ctx = pairwise_input.normalized_context()
+        res_a = self.evaluate(
+            JudgeInput(
+                question=pairwise_input.question,
+                answer=pairwise_input.answer_a,
+                context=ctx,
+                reference_answer=pairwise_input.reference_answer,
+            )
+        )
+        res_b = self.evaluate(
+            JudgeInput(
+                question=pairwise_input.question,
+                answer=pairwise_input.answer_b,
+                context=ctx,
+                reference_answer=pairwise_input.reference_answer,
+            )
+        )
+
+        def _mean_dim(res: JudgeResult) -> float:
+            vals = [res.relevance_score, res.completeness_score]
+            if res.groundedness_score is not None:
+                vals.append(res.groundedness_score)
+            return round(sum(vals) / len(vals), 3)
+
+        score_a = _mean_dim(res_a)
+        score_b = _mean_dim(res_b)
+
+        if self.position_bias_preference == "first":
+            winner: PairwiseWinner = "A"
+            rationale = (
+                f"[Mock pairwise] Slot-1 bias simulated: Candidate A ({score_a:.2f}) preferred over B ({score_b:.2f})."
+            )
+        elif self.position_bias_preference == "second":
+            winner = "B"
+            rationale = (
+                f"[Mock pairwise] Slot-2 bias simulated: Candidate B ({score_b:.2f}) preferred over A ({score_a:.2f})."
+            )
+        else:
+            diff = round(score_a - score_b, 4)
+            if abs(diff) < 0.05:
+                winner = "tie"
+                rationale = f"[Mock pairwise] Equivalent rubric quality (A={score_a:.2f}, B={score_b:.2f})."
+            elif diff > 0:
+                winner = "A"
+                rationale = f"[Mock pairwise] Candidate A scored higher across rubric dimensions ({score_a:.2f} vs {score_b:.2f})."
+            else:
+                winner = "B"
+                rationale = f"[Mock pairwise] Candidate B scored higher across rubric dimensions ({score_b:.2f} vs {score_a:.2f})."
+
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        return PairwiseJudgeResult(
+            winner=winner,
+            rationale=rationale,
+            score_a=score_a,
+            score_b=score_b,
+            confidence=None,
+            judge_model=self.model_name,
+            evaluation_method=self.evaluation_method,
+            latency_ms=latency_ms,
+            is_mock=True,
         )
 
 

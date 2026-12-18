@@ -285,6 +285,174 @@ class CalibrationReport(BaseModel):
     relevance_exact_agreements: int = Field(ge=0)
     groundedness_exact_agreements: int = Field(ge=0)
     completeness_exact_agreements: int = Field(ge=0)
+    relevance_cohens_kappa: float | None = None
+    groundedness_cohens_kappa: float | None = None
+    completeness_cohens_kappa: float | None = None
+    relevance_spearman: float | None = None
+    groundedness_spearman: float | None = None
+    completeness_spearman: float | None = None
     significant_disagreement_ids: list[str] = Field(default_factory=list)
     limitations_notice: str
     items: list[CalibrationItemResult] = Field(default_factory=list)
+
+
+PairwiseWinner = Literal["A", "B", "tie"]
+
+
+class PairwiseJudgeInput(BaseModel):
+    """Input comparing two candidate answers (A vs. B) for the same question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: NonEmptyStr
+    answer_a: NonEmptyStr
+    answer_b: NonEmptyStr
+    context: str | list[str] | None = None
+    reference_answer: str | None = None
+    model_a_label: str | None = None
+    model_b_label: str | None = None
+
+    def normalized_context(self) -> str | None:
+        if self.context is None:
+            return None
+        if isinstance(self.context, str):
+            cleaned = self.context.strip()
+            return cleaned or None
+        parts = [item.strip() for item in self.context if isinstance(item, str) and item.strip()]
+        return "\n\n".join(parts) if parts else None
+
+
+class PairwiseJudgeResult(BaseModel):
+    """Validated preference verdict comparing Candidate A vs. Candidate B."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok"] = "ok"
+    winner: PairwiseWinner
+    rationale: NonEmptyStr
+    score_a: float | None = Field(default=None, ge=1.0, le=5.0)
+    score_b: float | None = Field(default=None, ge=1.0, le=5.0)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    judge_model: NonEmptyStr
+    evaluation_method: JudgeEvaluationMethod
+    provider_name: str | None = None
+    usage: TokenUsage | None = None
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    generation_id: str | None = None
+    latency_ms: float = Field(ge=0.0)
+    is_mock: bool = False
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class EnsembleJudgeResult(BaseModel):
+    """Aggregated multi-judge scoring output with inter-judge disagreement flags."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    judges_count: int = Field(ge=1)
+    successful_judges: int = Field(ge=0)
+    failed_judges: int = Field(ge=0)
+    disagreement_threshold: int = Field(ge=1)
+    has_disagreement: bool
+    disagreement_reasons: list[str] = Field(default_factory=list)
+    relevance_mean: float | None = None
+    groundedness_mean: float | None = None
+    completeness_mean: float | None = None
+    relevance_spread: int | None = Field(default=None, ge=0)
+    groundedness_spread: int | None = Field(default=None, ge=0)
+    completeness_spread: int | None = Field(default=None, ge=0)
+    individual_results: list[JudgeResult | JudgeFailure] = Field(default_factory=list)
+
+
+class PositionBiasItem(BaseModel):
+    """Single A/B vs B/A swap comparison inspecting order sensitivity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    question: str
+    winner_ab: PairwiseWinner | Literal["error"]
+    winner_ba_original_ref: PairwiseWinner | Literal["error"]
+    consistent: bool | None = None
+    bias_direction: Literal["none", "first_slot", "second_slot", "inconclusive"] = "none"
+
+
+class PositionBiasMetric(BaseModel):
+    """Aggregated order-consistency and position-bias rate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total_pairs: int = Field(ge=0)
+    evaluated_pairs: int = Field(ge=0)
+    consistent_pairs: int = Field(ge=0)
+    first_slot_bias_count: int = Field(ge=0)
+    second_slot_bias_count: int = Field(ge=0)
+    position_consistency_rate: float | None = None
+    position_bias_rate: float | None = None
+    items: list[PositionBiasItem] = Field(default_factory=list)
+
+
+class VerbosityBiasItem(BaseModel):
+    """Single concise vs. verbose-padded score comparison."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    question: str
+    concise_mean_score: float | None = None
+    verbose_mean_score: float | None = None
+    score_inflation: float | None = None
+    verbose_preferred: bool | None = None
+
+
+class VerbosityBiasMetric(BaseModel):
+    """Aggregated length-inflation bias metric."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total_pairs: int = Field(ge=0)
+    evaluated_pairs: int = Field(ge=0)
+    verbosity_preferred_count: int = Field(ge=0)
+    verbosity_bias_rate: float | None = None
+    mean_score_inflation: float | None = None
+    items: list[VerbosityBiasItem] = Field(default_factory=list)
+
+
+class SelfPreferenceItem(BaseModel):
+    """Single candidate response rated alongside generator family metadata."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    case_id: str
+    candidate_family: str
+    same_family_as_judge: bool
+    mean_score: float | None = None
+
+
+class SelfPreferenceMetric(BaseModel):
+    """Aggregated same-family vs. cross-family score difference."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    judge_family: str
+    same_family_count: int = Field(ge=0)
+    different_family_count: int = Field(ge=0)
+    same_family_mean_score: float | None = None
+    different_family_mean_score: float | None = None
+    self_preference_delta: float | None = None
+    items: list[SelfPreferenceItem] = Field(default_factory=list)
+
+
+class JudgeBiasReport(BaseModel):
+    """Complete judge bias diagnostic report covering position, verbosity, and self-preference."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    judge_model: str
+    evaluation_method: JudgeEvaluationMethod
+    position_bias: PositionBiasMetric
+    verbosity_bias: VerbosityBiasMetric
+    self_preference: SelfPreferenceMetric
+    limitations_notice: str
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

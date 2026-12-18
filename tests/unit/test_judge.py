@@ -13,6 +13,7 @@ from eval_platform.config import Settings
 from eval_platform.judge import (
     CalibrationExample,
     DimensionExplanations,
+    EnsembleJudge,
     GroundednessStatus,
     JudgeEvaluationMethod,
     JudgeFailure,
@@ -22,10 +23,15 @@ from eval_platform.judge import (
     JudgeResult,
     LLMJudge,
     MockJudge,
+    PairwiseJudgeInput,
+    PairwiseJudgeResult,
+    cohens_kappa,
     create_judge,
     load_calibration_dataset,
     parse_judge_output,
     run_calibration,
+    run_judge_bias_suite,
+    spearman_correlation,
 )
 from eval_platform.judge.__main__ import main as judge_cli_main
 from eval_platform.providers import OpenAICompatibleProvider, ProviderTimeoutError
@@ -288,23 +294,29 @@ def test_llm_judge_uses_mocked_http_provider_without_real_network_and_handles_er
 
 def test_calibration_dataset_mae_agreement_na_handling_and_disagreements() -> None:
     examples = load_calibration_dataset(CALIBRATION_PATH)
-    assert len(examples) == 10
+    assert len(examples) == 110
     na_examples = [
         ex for ex in examples if ex.groundedness_status == GroundednessStatus.NOT_APPLICABLE
     ]
-    assert len(na_examples) == 2
+    assert len(na_examples) == 23
 
     mock_judge = create_judge(Settings(_env_file=None, provider_mode="mock"))
     assert isinstance(mock_judge, MockJudge)
 
     report = run_calibration(CALIBRATION_PATH, mock_judge, disagreement_threshold=2)
-    assert report.total_examples == 10
-    assert report.evaluated_examples == 10
+    assert report.total_examples == 110
+    assert report.evaluated_examples == 110
     assert report.failed_examples == 0
-    assert report.groundedness_comparable_count == 8  # Excludes the 2 not_applicable items
+    assert report.groundedness_comparable_count == 87  # Excludes the 23 not_applicable items
     assert report.relevance_mae is not None
     assert report.groundedness_mae is not None
     assert report.completeness_mae is not None
+    assert report.relevance_cohens_kappa is not None
+    assert report.groundedness_cohens_kappa is not None
+    assert report.completeness_cohens_kappa is not None
+    assert report.relevance_spearman is not None and report.relevance_spearman > 0.5
+    assert report.groundedness_spearman is not None and report.groundedness_spearman > 0.5
+    assert report.completeness_spearman is not None and report.completeness_spearman > 0.5
     assert "illustrative" in report.limitations_notice.lower()
 
     na_items = [item for item in report.items if item.id in {"cal-008", "cal-009"}]
@@ -403,8 +415,136 @@ def test_judge_cli_evaluate_and_calibrate_export(tmp_path: Path, capsys) -> None
     )
     assert exit_cal == 0
     cal_payload = json.loads(capsys.readouterr().out)
-    assert cal_payload["total_examples"] == 10
-    assert cal_payload["groundedness_comparable_count"] == 8
+    assert cal_payload["total_examples"] == 110
+    assert cal_payload["groundedness_comparable_count"] == 87
     assert cal_out_file.exists()
     exported = json.loads(cal_out_file.read_text(encoding="utf-8"))
-    assert exported["total_examples"] == 10
+    assert exported["total_examples"] == 110
+
+
+def test_agreement_metrics_and_undefined_edge_cases() -> None:
+    assert cohens_kappa([5, 4, 3, 2, 1], [5, 4, 3, 2, 1]) == pytest.approx(1.0)
+    assert spearman_correlation([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]) == pytest.approx(1.0)
+    assert spearman_correlation([1, 2, 3, 4, 5], [5, 4, 3, 2, 1]) == pytest.approx(-1.0)
+    # Zero variance / constant inputs return None rather than fabricating 0.0
+    assert cohens_kappa([5, 5, 5], [5, 5, 5]) is None
+    assert spearman_correlation([5, 5, 5], [1, 2, 3]) is None
+    assert spearman_correlation([1], [1]) is None
+
+
+def test_pairwise_bias_and_ensemble_judge() -> None:
+    neutral_judge = MockJudge()
+    pw = neutral_judge.evaluate_pairwise(
+        PairwiseJudgeInput(
+            question="What does HTTP 201 mean?",
+            context="201 Created means a new resource was created.",
+            answer_a="HTTP 201 Created means a new resource was created.",
+            answer_b="PostgreSQL tables store rows.",
+        )
+    )
+    assert isinstance(pw, PairwiseJudgeResult)
+    assert pw.winner == "A"
+    assert pw.is_mock is True
+
+    # Neutral MockJudge has 0.0 position bias; simulated first-slot biased judge detects position bias
+    neutral_bias = run_judge_bias_suite(neutral_judge)
+    assert neutral_bias.position_bias.position_bias_rate == pytest.approx(0.0)
+    assert neutral_bias.position_bias.position_consistency_rate == pytest.approx(1.0)
+
+    pos_biased = MockJudge(model_name="openai/mock-biased", position_bias_preference="first")
+    pos_rep = run_judge_bias_suite(pos_biased)
+    assert pos_rep.position_bias.position_bias_rate == pytest.approx(1.0)
+    assert pos_rep.position_bias.first_slot_bias_count == 4
+
+    verb_biased = MockJudge(model_name="anthropic/mock-verbose", verbosity_bias_bonus=2, self_preference_bonus=1)
+    verb_rep = run_judge_bias_suite(verb_biased)
+    assert verb_rep.verbosity_bias.mean_score_inflation is not None
+    assert verb_rep.verbosity_bias.mean_score_inflation >= 0.0
+    assert verb_rep.self_preference.judge_family == "anthropic"
+    assert verb_rep.self_preference.self_preference_delta is not None and verb_rep.self_preference.self_preference_delta > 0.0
+
+    # Ensemble judge flags disagreement when spread >= threshold
+    ens = EnsembleJudge(
+        [
+            MockJudge(model_name="m-standard", strictness_offset=0),
+            MockJudge(model_name="m-strict", strictness_offset=-2),
+        ],
+        disagreement_threshold=2,
+    )
+    ens_res = ens.evaluate(
+        JudgeInput(
+            question="What does HTTP 201 mean?",
+            context="201 Created means a new resource was created.",
+            answer="HTTP 201 Created means a new resource was created.",
+        )
+    )
+    assert ens_res.judges_count == 2
+    assert ens_res.successful_judges == 2
+    assert ens_res.has_disagreement is True
+    assert ens_res.relevance_spread is not None and ens_res.relevance_spread >= 2
+
+    # Mocked HTTP pairwise LLMJudge + bad JSON rejection
+    def ok_pw_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-4o-mini",
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "winner": "B",
+                                    "rationale": "Candidate B covers more detail.",
+                                    "score_a": 3.5,
+                                    "score_b": 4.8,
+                                    "confidence": 0.9,
+                                }
+                            )
+                        },
+                    }
+                ],
+            },
+        )
+
+    pw_llm = LLMJudge(
+        OpenAICompatibleProvider(
+            api_key="sk-test-key",
+            client=httpx.Client(transport=httpx.MockTransport(ok_pw_handler)),
+        )
+    )
+    pw_res = pw_llm.evaluate_pairwise(
+        PairwiseJudgeInput(question="Q", answer_a="A", answer_b="B")
+    )
+    assert isinstance(pw_res, PairwiseJudgeResult)
+    assert pw_res.winner == "B"
+    assert pw_res.is_mock is False
+
+    assert judge_cli_main(["bias"]) == 0
+    assert (
+        judge_cli_main(
+            [
+                "pairwise",
+                "--question",
+                "What does HTTP 201 mean?",
+                "--answer-a",
+                "HTTP 201 Created creates a resource.",
+                "--answer-b",
+                "Unknown.",
+            ]
+        )
+        == 0
+    )
+    assert (
+        judge_cli_main(
+            [
+                "ensemble",
+                "--question",
+                "What does HTTP 201 mean?",
+                "--answer",
+                "HTTP 201 Created creates a resource.",
+            ]
+        )
+        == 0
+    )

@@ -202,7 +202,41 @@ def test_full_api_workflow_and_restart_persistence(
             json={"dataset_name": "judge_calibration.jsonl", "provider_mode": "mock"},
         )
         assert cal_resp.status_code == 200
-        assert cal_resp.json()["report"]["total_examples"] == 10
+        assert cal_resp.json()["report"]["total_examples"] == 110
+        assert cal_resp.json()["report"]["relevance_cohens_kappa"] is not None
+
+        pw_resp = client.post(
+            "/api/judgments/pairwise",
+            json={
+                "question": "What does HTTP 201 mean?",
+                "answer_a": "HTTP 201 Created means a new resource was created.",
+                "answer_b": "Unrelated DB indexing text.",
+                "provider_mode": "mock",
+            },
+        )
+        assert pw_resp.status_code == 200
+        assert pw_resp.json()["outcome"]["winner"] == "A"
+
+        bias_resp = client.post(
+            "/api/judgments/bias",
+            json={"provider_mode": "mock"},
+        )
+        assert bias_resp.status_code == 200
+        assert "position_bias" in bias_resp.json()["report"]
+        assert "verbosity_bias" in bias_resp.json()["report"]
+        assert "self_preference" in bias_resp.json()["report"]
+
+        ens_resp = client.post(
+            "/api/judgments/ensemble",
+            json={
+                "question": "What does HTTP 201 mean?",
+                "answer": "HTTP 201 Created creates a new resource.",
+                "provider_mode": "mock",
+                "disagreement_threshold": 1,
+            },
+        )
+        assert ens_resp.status_code == 200
+        assert ens_resp.json()["result"]["judges_count"] >= 2
 
         # 5. Single-turn & Multi-turn Safety
         safety_resp = client.post(

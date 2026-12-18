@@ -153,6 +153,21 @@ export const apiClient = {
       "/api/judgments/calibrate",
       { method: "POST", body: JSON.stringify(payload) }
     ),
+  runPairwiseJudge: (payload: Record<string, unknown>) =>
+    request<{ outcome: Record<string, unknown>; is_failure: boolean }>(
+      "/api/judgments/pairwise",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  runJudgeBias: (payload: Record<string, unknown>) =>
+    request<{ report: Record<string, unknown> }>(
+      "/api/judgments/bias",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  runEnsembleJudge: (payload: Record<string, unknown>) =>
+    request<{ result: Record<string, unknown> }>(
+      "/api/judgments/ensemble",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
 
   runSafety: (payload: Record<string, unknown>) =>
     request<{

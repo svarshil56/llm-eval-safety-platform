@@ -10,6 +10,7 @@ import { DocsPage } from "@/pages/DocsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { PlaygroundPage } from "@/pages/PlaygroundPage";
 import { EvaluatePage } from "@/pages/EvaluatePage";
+import { JudgeReliabilityPage } from "@/pages/JudgeReliabilityPage";
 import { SafetyPage } from "@/pages/SafetyPage";
 import { ComparePage } from "@/pages/ComparePage";
 import { DatasetsPage } from "@/pages/DatasetsPage";
@@ -40,6 +41,7 @@ export function AppRoutes() {
         <Route path="overview" element={<OverviewPage />} />
         <Route path="playground" element={<PlaygroundPage />} />
         <Route path="evaluate" element={<EvaluatePage />} />
+        <Route path="judge-reliability" element={<JudgeReliabilityPage />} />
         <Route path="safety" element={<SafetyPage />} />
         <Route path="compare" element={<ComparePage />} />
         <Route path="datasets" element={<DatasetsPage />} />

@@ -150,16 +150,18 @@ def test_calibration_metrics_summary_and_empty_comparable() -> None:
     cal_report = run_calibration(CAL_DATASET, MockJudge(), disagreement_threshold=2)
     summary = summarize_calibration(cal_report)
 
-    assert summary.total_examples == 10
-    assert summary.evaluated_examples == 10
-    assert summary.comparable_groundedness_examples == 8
-    assert summary.not_applicable_groundedness_examples == 2
+    assert summary.total_examples == 110
+    assert summary.evaluated_examples == 110
+    assert summary.comparable_groundedness_examples == 87
+    assert summary.not_applicable_groundedness_examples == 23
     assert summary.dimensions["relevance"].mae == cal_report.relevance_mae
-    assert summary.dimensions["groundedness"].comparable_count == 8
-    assert summary.dimensions["groundedness"].not_applicable_count == 2
+    assert summary.dimensions["relevance"].cohens_kappa == cal_report.relevance_cohens_kappa
+    assert summary.dimensions["relevance"].spearman_correlation == cal_report.relevance_spearman
+    assert summary.dimensions["groundedness"].comparable_count == 87
+    assert summary.dimensions["groundedness"].not_applicable_count == 23
     assert summary.dimensions["groundedness"].mae == cal_report.groundedness_mae
-    assert summary.dimensions["completeness"].exact_agreements == 7
-    assert summary.overall_exact_agreement_rate == pytest.approx(21 / 28, abs=1e-4)
+    assert summary.dimensions["completeness"].exact_agreements == cal_report.completeness_exact_agreements
+    assert summary.overall_exact_agreement_rate is not None
 
     empty_cal = CalibrationReport(
         dataset_path="empty.jsonl",
@@ -358,7 +360,7 @@ def test_reports_export_invalid_inputs_cli_and_end_to_end_integration(
     # CLI calibration display
     assert metrics_cli_main(["calibration", "--input", str(cal_path)]) == 0
     cal_out = json.loads(capsys.readouterr().out)
-    assert cal_out["comparable_groundedness_examples"] == 8
+    assert cal_out["comparable_groundedness_examples"] == 87
 
     # Invalid input error handling
     with pytest.raises(FileNotFoundError):

@@ -122,6 +122,8 @@ class DimensionCalibrationMetrics(BaseModel):
     exact_agreement_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     within_one_agreements: int | None = Field(default=None, ge=0)
     within_one_agreement_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    cohens_kappa: float | None = Field(default=None, ge=-1.0, le=1.0)
+    spearman_correlation: float | None = Field(default=None, ge=-1.0, le=1.0)
 
 
 class CalibrationMetricsSummary(BaseModel):

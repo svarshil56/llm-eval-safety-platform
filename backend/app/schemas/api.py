@@ -356,6 +356,44 @@ class RagEvaluateRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=10)
 
 
+class PairwiseJudgeRequest(BaseModel):
+    """Request to run head-to-head Candidate A vs. Candidate B comparison."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=1)
+    answer_a: str = Field(..., min_length=1)
+    answer_b: str = Field(..., min_length=1)
+    context: str | None = None
+    reference_answer: str | None = None
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+
+
+class JudgeBiasRequest(BaseModel):
+    """Request to run position, verbosity, and self-preference bias checks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    judge_family: str | None = None
+
+
+class EnsembleJudgeRequest(BaseModel):
+    """Request to score one response across multiple judges and flag disagreement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(..., min_length=1)
+    answer: str = Field(..., min_length=1)
+    context: str | None = None
+    reference_answer: str | None = None
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    judge_models: list[str] = Field(default_factory=list)
+    disagreement_threshold: int = Field(default=2, ge=1, le=4)
+
+
 # ---------------------------------------------------------------------------
 # Safety & Multi-Turn Safety
 # ---------------------------------------------------------------------------

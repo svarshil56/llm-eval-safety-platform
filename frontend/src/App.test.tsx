@@ -349,6 +349,38 @@ function mockFetchHandlers(overrides?: Record<string, () => Promise<Response>>) 
       return new Response(JSON.stringify({ experiments: [] }), { status: 200 });
     }
 
+    if (url.includes("/api/judgments/calibrate")) {
+      return new Response(
+        JSON.stringify({
+          report: {
+            dataset_path: "data/datasets/judge_calibration.jsonl",
+            evaluation_method: "mock_judge",
+            judge_model: "mock-judge-v1",
+            total_examples: 110,
+            evaluated_examples: 110,
+            groundedness_comparable_count: 87,
+            relevance_mae: 0.25,
+            groundedness_mae: 0.2,
+            completeness_mae: 0.3,
+            relevance_exact_agreements: 88,
+            groundedness_exact_agreements: 72,
+            completeness_exact_agreements: 81,
+            relevance_cohens_kappa: 0.72,
+            groundedness_cohens_kappa: 0.74,
+            completeness_cohens_kappa: 0.68,
+            relevance_spearman: 0.85,
+            groundedness_spearman: 0.87,
+            completeness_spearman: 0.81,
+            significant_disagreement_ids: ["cal-006"],
+            limitations_notice: "Synthetic calibration test.",
+            items: [],
+          },
+          stored_run: null,
+        }),
+        { status: 200 }
+      );
+    }
+
     if (url.includes("/api/reports")) {
       return new Response(JSON.stringify({ reports: [] }), { status: 200 });
     }
@@ -482,7 +514,7 @@ describe("AI Eval Studio Routes & UX", () => {
     expect(window.localStorage.getItem("OPENROUTER_API_KEY")).toBeNull();
     expect(JSON.stringify(window.localStorage)).not.toContain(fakeKey);
 
-    for (const route of ["/app/safety", "/app/datasets", "/app/experiments", "/app/reports"]) {
+    for (const route of ["/app/safety", "/app/datasets", "/app/experiments", "/app/judge-reliability", "/app/reports"]) {
       cleanup();
       renderRoute(route);
     }

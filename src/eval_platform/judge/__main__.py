@@ -8,9 +8,12 @@ import sys
 from pathlib import Path
 
 from eval_platform.config import get_settings
+from eval_platform.judge.bias import run_judge_bias_suite
 from eval_platform.judge.calibration import CalibrationDatasetError, run_calibration
+from eval_platform.judge.ensemble import EnsembleJudge
 from eval_platform.judge.judge import create_judge
-from eval_platform.judge.schemas import JudgeFailure, JudgeInput
+from eval_platform.judge.mock_judge import MockJudge
+from eval_platform.judge.schemas import JudgeFailure, JudgeInput, PairwiseJudgeInput
 from eval_platform.providers import ProviderError
 from eval_platform.storage import StorageError, StorageService
 
@@ -102,6 +105,32 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional run name when --persist is used.",
     )
 
+    pair_parser = subparsers.add_parser(
+        "pairwise",
+        help="Compare two candidate answers (A vs. B) head-to-head.",
+    )
+    pair_parser.add_argument("--question", required=True)
+    pair_parser.add_argument("--answer-a", required=True)
+    pair_parser.add_argument("--answer-b", required=True)
+    pair_parser.add_argument("--context", default=None)
+    pair_parser.add_argument("--reference-answer", default=None)
+
+    bias_parser = subparsers.add_parser(
+        "bias",
+        help="Run position, verbosity, and self-preference bias checks on the configured judge.",
+    )
+    bias_parser.add_argument("--judge-family", default=None)
+    bias_parser.add_argument("--output", default=None)
+
+    ens_parser = subparsers.add_parser(
+        "ensemble",
+        help="Run multi-judge ensemble scoring and flag disagreements.",
+    )
+    ens_parser.add_argument("--question", required=True)
+    ens_parser.add_argument("--answer", required=True)
+    ens_parser.add_argument("--context", default=None)
+    ens_parser.add_argument("--disagreement-threshold", type=int, default=2)
+
     args = parser.parse_args(argv)
     settings = get_settings()
     logging.basicConfig(
@@ -145,6 +174,40 @@ def main(argv: list[str] | None = None) -> int:
             _write_json_file(Path(args.output), payload)
         print(payload)
         return 1 if isinstance(outcome, JudgeFailure) else 0
+
+    if args.command == "pairwise":
+        pw_input = PairwiseJudgeInput(
+            question=args.question,
+            answer_a=args.answer_a,
+            answer_b=args.answer_b,
+            context=args.context,
+            reference_answer=args.reference_answer,
+        )
+        outcome = judge.evaluate_pairwise(pw_input)
+        print(outcome.model_dump_json(indent=2))
+        return 1 if isinstance(outcome, JudgeFailure) else 0
+
+    if args.command == "bias":
+        bias_rep = run_judge_bias_suite(judge, judge_family=args.judge_family)
+        payload = bias_rep.model_dump_json(indent=2)
+        if args.output:
+            _write_json_file(Path(args.output), payload)
+        print(payload)
+        return 0
+
+    if args.command == "ensemble":
+        judges = [
+            judge,
+            MockJudge(model_name="mock-judge-strict", strictness_offset=-1)
+            if isinstance(judge, MockJudge)
+            else create_judge(settings),
+        ]
+        ens = EnsembleJudge(judges, disagreement_threshold=args.disagreement_threshold)
+        ens_res = ens.evaluate(
+            JudgeInput(question=args.question, answer=args.answer, context=args.context)
+        )
+        print(ens_res.model_dump_json(indent=2))
+        return 0
 
     try:
         report = run_calibration(

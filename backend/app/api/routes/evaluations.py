@@ -6,6 +6,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from backend.app.services import (
     available_scorers,
+    evaluate_ensemble_judge,
+    evaluate_pairwise_judge,
     evaluate_single_judge,
     get_rubric_spec,
     get_run_with_results,
@@ -13,15 +15,19 @@ from backend.app.services import (
     list_tracked_runs,
     run_dataset_evaluation,
     run_interactive_evaluation,
+    run_judge_bias_audit_service,
     run_judge_calibration_suite,
 )
 from backend.app.api.dependencies import build_override_settings, resolve_session_context
 from backend.app.api.routes.datasets import resolve_dataset_path
 from backend.app.schemas import (
     CalibrationRunRequest,
+    EnsembleJudgeRequest,
     EvaluationRunRequest,
     EvaluationRunResponse,
+    JudgeBiasRequest,
     JudgeRunRequest,
+    PairwiseJudgeRequest,
     RagEvaluateRequest,
 )
 from eval_platform.judge import JudgeInput, JudgeResult, create_judge
@@ -249,6 +255,80 @@ def run_judge_calibration(
         "report": report.model_dump(mode="json"),
         "stored_run": stored.model_dump(mode="json") if stored else None,
     }
+
+
+@router.post("/judgments/pairwise")
+def run_pairwise_judgment(
+    payload: PairwiseJudgeRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
+):
+    """Compare Candidate A vs. Candidate B using MockJudge or configured LLMJudge."""
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_judge if payload.provider_mode != "mock" else None
+    )
+    outcome = evaluate_pairwise_judge(
+        question=payload.question,
+        answer_a=payload.answer_a,
+        answer_b=payload.answer_b,
+        context=payload.context,
+        reference_answer=payload.reference_answer,
+        provider_mode=payload.provider_mode,
+        model_name=effective_model,
+        db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
+    )
+    return {
+        "outcome": outcome.model_dump(mode="json"),
+        "is_failure": hasattr(outcome, "error_category"),
+    }
+
+
+@router.post("/judgments/bias")
+def run_judge_bias_audit(
+    payload: JudgeBiasRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
+):
+    """Audit position bias, verbosity bias, and self-preference on the selected judge."""
+    or_key, oai_key, _, sess_judge = _extract_keys(request)
+    effective_model = (payload.model_name or "").strip() or (
+        sess_judge if payload.provider_mode != "mock" else None
+    )
+    report = run_judge_bias_audit_service(
+        provider_mode=payload.provider_mode,
+        model_name=effective_model,
+        judge_family=payload.judge_family,
+        db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
+    )
+    return {"report": report.model_dump(mode="json")}
+
+
+@router.post("/judgments/ensemble")
+def run_ensemble_judgment(
+    payload: EnsembleJudgeRequest,
+    request: Request,
+    db_path: str | None = Query(default=None),
+):
+    """Evaluate one answer with 2+ judges and flag inter-judge disagreement."""
+    or_key, oai_key, _, _ = _extract_keys(request)
+    result = evaluate_ensemble_judge(
+        question=payload.question,
+        answer=payload.answer,
+        context=payload.context,
+        reference_answer=payload.reference_answer,
+        provider_mode=payload.provider_mode,
+        judge_models=payload.judge_models,
+        disagreement_threshold=payload.disagreement_threshold,
+        db_path=db_path,
+        openrouter_api_key=or_key,
+        llm_api_key=oai_key,
+    )
+    return {"result": result.model_dump(mode="json")}
 
 
 @router.post("/rag/evaluate")

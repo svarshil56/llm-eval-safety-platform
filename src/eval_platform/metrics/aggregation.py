@@ -199,6 +199,25 @@ def summarize_calibration(report: CalibrationReport) -> CalibrationMetricsSummar
             else None,
         )
 
+    rel_dim = rel_dim.model_copy(
+        update={
+            "cohens_kappa": report.relevance_cohens_kappa,
+            "spearman_correlation": report.relevance_spearman,
+        }
+    )
+    grd_dim = grd_dim.model_copy(
+        update={
+            "cohens_kappa": report.groundedness_cohens_kappa,
+            "spearman_correlation": report.groundedness_spearman,
+        }
+    )
+    cmp_dim = cmp_dim.model_copy(
+        update={
+            "cohens_kappa": report.completeness_cohens_kappa,
+            "spearman_correlation": report.completeness_spearman,
+        }
+    )
+
     total_dim_comparisons = (
         rel_dim.comparable_count + grd_dim.comparable_count + cmp_dim.comparable_count
     )

@@ -10,12 +10,19 @@ from eval_platform.judge import (
     CALIBRATION_LIMITATIONS_NOTICE,
     DEFAULT_RUBRIC,
     CalibrationReport,
+    EnsembleJudge,
+    EnsembleJudgeResult,
     EvaluationRubric,
+    JudgeBiasReport,
     JudgeFailure,
     JudgeInput,
     JudgeResult,
+    MockJudge,
+    PairwiseJudgeInput,
+    PairwiseJudgeResult,
     create_judge,
     run_calibration,
+    run_judge_bias_suite,
 )
 from eval_platform.storage import StoredRun
 
@@ -115,3 +122,110 @@ def run_judge_calibration_suite(
             experiment_id=experiment_id or None,
         )
     return report, stored
+
+
+def evaluate_pairwise_judge(
+    *,
+    question: str,
+    answer_a: str,
+    answer_b: str,
+    context: str | None = None,
+    reference_answer: str | None = None,
+    provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
+    model_name: str | None = None,
+    db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
+) -> PairwiseJudgeResult | JudgeFailure:
+    """Compare two answers (A vs. B) using MockJudge or configured LLMJudge."""
+    settings = build_runtime_settings(
+        provider_mode=provider_mode,
+        judge_model=model_name,
+        llm_model=model_name if provider_mode != "openrouter" else None,
+        db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
+    )
+    judge = create_judge(settings, model_override=model_name)
+    return judge.evaluate_pairwise(
+        PairwiseJudgeInput(
+            question=question,
+            answer_a=answer_a,
+            answer_b=answer_b,
+            context=context.strip() if context and context.strip() else None,
+            reference_answer=(
+                reference_answer.strip() if reference_answer and reference_answer.strip() else None
+            ),
+        )
+    )
+
+
+def run_judge_bias_audit_service(
+    *,
+    provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
+    model_name: str | None = None,
+    judge_family: str | None = None,
+    db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
+) -> JudgeBiasReport:
+    """Run position, verbosity, and self-preference bias checks on a judge."""
+    settings = build_runtime_settings(
+        provider_mode=provider_mode,
+        judge_model=model_name,
+        llm_model=model_name if provider_mode != "openrouter" else None,
+        db_path=db_path,
+        openrouter_api_key=openrouter_api_key,
+        llm_api_key=llm_api_key,
+    )
+    judge = create_judge(settings, model_override=model_name)
+    return run_judge_bias_suite(judge, judge_family=judge_family)
+
+
+def evaluate_ensemble_judge(
+    *,
+    question: str,
+    answer: str,
+    context: str | None = None,
+    reference_answer: str | None = None,
+    provider_mode: Literal["mock", "openai_compatible", "openrouter"] = "mock",
+    judge_models: list[str] | None = None,
+    disagreement_threshold: int = 2,
+    db_path: str | Path | None = None,
+    openrouter_api_key: str | None = None,
+    llm_api_key: str | None = None,
+) -> EnsembleJudgeResult:
+    """Score one answer across multiple judges and flag high divergence."""
+    cleaned_models = [m.strip() for m in (judge_models or []) if m.strip()]
+    judges = []
+    if provider_mode == "mock" or not cleaned_models:
+        judges = [
+            MockJudge(model_name="mock-judge-standard"),
+            MockJudge(model_name="mock-judge-strict", strictness_offset=-1),
+            MockJudge(model_name="mock-judge-verbose-biased", verbosity_bias_bonus=1),
+        ]
+    else:
+        for slug in cleaned_models:
+            settings = build_runtime_settings(
+                provider_mode=provider_mode,
+                judge_model=slug,
+                llm_model=slug if provider_mode != "openrouter" else None,
+                db_path=db_path,
+                openrouter_api_key=openrouter_api_key,
+                llm_api_key=llm_api_key,
+            )
+            judges.append(create_judge(settings, model_override=slug))
+        if len(judges) == 1:
+            judges.append(MockJudge(model_name="mock-baseline-judge"))
+
+    ens = EnsembleJudge(judges, disagreement_threshold=disagreement_threshold)
+    return ens.evaluate(
+        JudgeInput(
+            question=question,
+            answer=answer,
+            context=context.strip() if context and context.strip() else None,
+            reference_answer=(
+                reference_answer.strip() if reference_answer and reference_answer.strip() else None
+            ),
+        )
+    )

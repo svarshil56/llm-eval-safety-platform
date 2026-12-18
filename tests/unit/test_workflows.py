@@ -177,7 +177,8 @@ def test_judge_and_calibration_services(tmp_path: Path) -> None:
         persist=True,
         db_path=db_path,
     )
-    assert cal_report.total_examples == 10
+    assert cal_report.total_examples == 110
+    assert cal_report.relevance_cohens_kappa is not None
     assert cal_stored is not None
 
 

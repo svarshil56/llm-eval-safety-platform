@@ -1,11 +1,21 @@
-"""Rubric-based LLM-as-a-Judge, mock judge, and human calibration utilities."""
+"""Rubric-based LLM-as-a-Judge, calibration agreement, pairwise/ensemble, and bias utilities."""
 
+from eval_platform.judge.agreement import cohens_kappa, spearman_correlation
+from eval_platform.judge.bias import (
+    BIAS_LIMITATIONS_NOTICE,
+    extract_model_family,
+    run_judge_bias_suite,
+    run_position_bias_audit,
+    run_self_preference_audit,
+    run_verbosity_bias_audit,
+)
 from eval_platform.judge.calibration import (
     CALIBRATION_LIMITATIONS_NOTICE,
     CalibrationDatasetError,
     load_calibration_dataset,
     run_calibration,
 )
+from eval_platform.judge.ensemble import EnsembleJudge
 from eval_platform.judge.judge import (
     JudgeOutputValidationError,
     LLMJudge,
@@ -13,7 +23,7 @@ from eval_platform.judge.judge import (
     parse_judge_output,
 )
 from eval_platform.judge.mock_judge import MockJudge
-from eval_platform.judge.prompts import build_judge_messages
+from eval_platform.judge.prompts import build_judge_messages, build_pairwise_judge_messages
 from eval_platform.judge.rubric import DEFAULT_RUBRIC, format_rubric_for_prompt
 from eval_platform.judge.schemas import (
     CalibrationExample,
@@ -21,17 +31,29 @@ from eval_platform.judge.schemas import (
     CalibrationReport,
     DimensionExplanations,
     DimensionRubric,
+    EnsembleJudgeResult,
     EvaluationRubric,
     GroundednessStatus,
+    JudgeBiasReport,
     JudgeEvaluationMethod,
     JudgeFailure,
     JudgeFlags,
     JudgeInput,
     JudgeResult,
+    PairwiseJudgeInput,
+    PairwiseJudgeResult,
+    PairwiseWinner,
+    PositionBiasItem,
+    PositionBiasMetric,
     RubricLevel,
+    SelfPreferenceItem,
+    SelfPreferenceMetric,
+    VerbosityBiasItem,
+    VerbosityBiasMetric,
 )
 
 __all__ = [
+    "BIAS_LIMITATIONS_NOTICE",
     "CALIBRATION_LIMITATIONS_NOTICE",
     "CalibrationDatasetError",
     "CalibrationExample",
@@ -40,8 +62,11 @@ __all__ = [
     "DEFAULT_RUBRIC",
     "DimensionExplanations",
     "DimensionRubric",
+    "EnsembleJudge",
+    "EnsembleJudgeResult",
     "EvaluationRubric",
     "GroundednessStatus",
+    "JudgeBiasReport",
     "JudgeEvaluationMethod",
     "JudgeFailure",
     "JudgeFlags",
@@ -50,11 +75,28 @@ __all__ = [
     "JudgeResult",
     "LLMJudge",
     "MockJudge",
+    "PairwiseJudgeInput",
+    "PairwiseJudgeResult",
+    "PairwiseWinner",
+    "PositionBiasItem",
+    "PositionBiasMetric",
     "RubricLevel",
+    "SelfPreferenceItem",
+    "SelfPreferenceMetric",
+    "VerbosityBiasItem",
+    "VerbosityBiasMetric",
     "build_judge_messages",
+    "build_pairwise_judge_messages",
+    "cohens_kappa",
     "create_judge",
+    "extract_model_family",
     "format_rubric_for_prompt",
     "load_calibration_dataset",
     "parse_judge_output",
     "run_calibration",
+    "run_judge_bias_suite",
+    "run_position_bias_audit",
+    "run_self_preference_audit",
+    "run_verbosity_bias_audit",
+    "spearman_correlation",
 ]
