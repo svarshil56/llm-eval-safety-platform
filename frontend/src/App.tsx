@@ -7,6 +7,8 @@ import { WorkspaceLayout } from "@/layouts/WorkspaceLayout";
 import { LandingPage } from "@/pages/LandingPage";
 import { AboutPage } from "@/pages/AboutPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { EvaluatePage } from "@/pages/EvaluatePage";
+import { SafetyPage } from "@/pages/SafetyPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,8 +39,8 @@ export function AppRoutes() {
       <Route path="/app" element={<WorkspaceLayout />}>
         <Route index element={<Navigate to="/app/overview" replace />} />
         <Route path="overview" element={<OverviewPage />} />
-        <Route path="evaluate" element={<StagePlaceholder title="Evaluate" />} />
-        <Route path="safety" element={<StagePlaceholder title="AI Safety" />} />
+        <Route path="evaluate" element={<EvaluatePage />} />
+        <Route path="safety" element={<SafetyPage />} />
         <Route path="compare" element={<StagePlaceholder title="Compare" />} />
         <Route path="datasets" element={<StagePlaceholder title="Datasets" />} />
         <Route path="experiments" element={<StagePlaceholder title="Experiments" />} />
