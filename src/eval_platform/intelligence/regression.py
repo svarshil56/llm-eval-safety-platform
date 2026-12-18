@@ -314,7 +314,7 @@ def run_regression_analysis(
         mean_lat_delta is not None
         and b_mean_lat is not None
         and b_mean_lat > 0
-        and mean_lat_delta >= 2.0
+        and mean_lat_delta >= 25.0
         and (mean_lat_delta / b_mean_lat) > cfg.max_latency_increase_ratio
     ):
         ratio = mean_lat_delta / b_mean_lat

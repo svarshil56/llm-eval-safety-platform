@@ -28,6 +28,7 @@ from eval_platform.providers import (
     LLMProvider,
     OpenRouterProvider,
     ProviderError,
+    ProviderHTTPError,
     TokenUsage,
     create_judge_provider,
 )
@@ -228,12 +229,27 @@ class LLMJudge:
                 self.use_structured_output
                 and isinstance(self.provider, OpenRouterProvider)
             ):
-                llm_response = self.provider.generate(
-                    messages,
-                    temperature=0.0,
-                    prompt_version=self.prompt_version,
-                    response_format=_JUDGE_RESPONSE_FORMAT,
-                )
+                try:
+                    llm_response = self.provider.generate(
+                        messages,
+                        temperature=0.0,
+                        prompt_version=self.prompt_version,
+                        response_format=_JUDGE_RESPONSE_FORMAT,
+                    )
+                except ProviderHTTPError as http_exc:
+                    # Graceful capability fallback when a chosen model rejects response_format (HTTP 400).
+                    if http_exc.status_code == 400:
+                        logger.info(
+                            "judge_model=%s rejected structured response_format (HTTP 400); retrying JSON-prompt mode.",
+                            self.model_name,
+                        )
+                        llm_response = self.provider.generate(
+                            messages,
+                            temperature=0.0,
+                            prompt_version=self.prompt_version,
+                        )
+                    else:
+                        raise
             else:
                 llm_response = self.provider.generate(
                     messages,
