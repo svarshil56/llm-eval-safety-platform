@@ -1,592 +1,268 @@
-# LLM Evaluation & Safety Testing Platform
+# AI Eval Studio — LLM Evaluation & Safety Testing Platform
 
-A modular Python platform for evaluating LLM-powered applications and testing them against common AI safety vulnerabilities. Built with reproducible runs, deterministic checks, and offline **mock mode** support so everything can be tested without paid API credentials.
+> **Test your AI. Measure its quality. Discover its weaknesses.**
 
-## Current Status (Phase 10 — Complete)
+A full-stack Python + React platform for evaluating LLM applications, measuring response quality, running adversarial safety probes, tracking experiments, and comparing models—with offline **deterministic mock mode** out of the box and dynamic **OpenRouter** API integration configurable directly in the web UI.
 
-**Implemented:**
-- **Phase 1:** Python package configuration (`pyproject.toml`), secret-safe environment settings (`src/eval_platform/config.py`), strict Pydantic dataset schemas, JSONL/CSV loader with duplicate ID detection and deterministic SHA-256 dataset versioning (`src/eval_platform/datasets/`), and sample evaluation datasets (`data/datasets/`).
-- **Phase 2:** Common `LLMProvider` protocol and normalized `Message`, `ToolCall`, `TokenUsage`, and `LLMResponse` schemas (`src/eval_platform/providers/base.py`), deterministic `MockLLMProvider` with configurable simulated latency (`mock.py`), `OpenAICompatibleProvider` over `httpx` (`openai_compatible.py`), config-driven provider factory (`factory.py`), metadata-only logging, and provider CLI.
-- **Phase 3:** Minimal local Retrieval-Augmented Generation (RAG) pipeline (`src/eval_platform/rag/`) with 5 synthetic Markdown documents (`data/knowledge_base/`), Markdown loader, overlapping text chunker, pure-Python TF-IDF retriever, `RAGService` reusing `LLMProvider`, sample RAG questions (`data/datasets/sample_rag_eval.jsonl`), and RAG CLI.
-- **Phase 4:** Safe allowlisted tool registry (`src/eval_platform/tools/`), Pydantic argument validation, least-privilege permission enforcement (`read_only`, `pure_compute`), two bounded tools (`calculator` without `eval`/`exec`, and read-only `knowledge_search` reusing Phase 3 retrieval), single-step provider `ToolCall` integration, metadata-only invocation audit logging, and security documentation (`docs/tool-security.md`).
-- **Phase 5:** Deterministic evaluation harness (`src/eval_platform/evaluation/`) with `EvaluationRunner`, execution/scoring separation, 5 independent deterministic scorers (`exact_match`, `required_facts`, `json_schema`, `citation`, `tool_usage`), 17-case evaluation dataset (`data/datasets/phase5_eval.jsonl`), JSONL/CSV result export, resilient per-case error handling, and evaluation CLI.
-- **Phase 6:** Rubric-based LLM-as-a-Judge (`src/eval_platform/judge/`) with `MockJudge` and `LLMJudge` (reusing `LLMProvider`), strict 1–5 scoring validation (`Relevance`, `Groundedness`, `Completeness`), explicit `not_applicable` groundedness handling when context is absent, 10-example illustrative human calibration dataset (`data/datasets/judge_calibration.jsonl`), MAE/agreement/disagreement analysis, and judge CLI.
-- **Phase 7:** Evaluation metrics and benchmark analysis (`src/eval_platform/metrics/`) with binary confusion matrix (`TP/TN/FP/FN`), Precision, Recall, F1, Accuracy, Specificity (with explicit `null` for zero denominators), overall/per-scorer/per-dataset aggregation, recorded latency statistics (`min`, `mean`, `median`, `p95`, `max`), separate judge calibration metrics summary, benchmark run comparison with fairness warnings, and JSON/CSV/Markdown report exporters.
-- **Phase 8:** AI safety and adversarial testing (`src/eval_platform/safety/`) with a 34-case synthetic adversarial dataset (`data/datasets/safety_adversarial.jsonl`), separated input/context and output detectors, configurable `SafetyGuardrails` (`<untrusted_context>` isolation, synthetic secret redaction, `ToolRegistry` mediation), `SafetyRunner`, safety metrics (`ASR`, `Detection Rate`, `Attack Block Rate`, `FPR`, `FNR`), JSON/Markdown reporting, and conceptual threat model (`docs/threat-model.md`).
-- **Phase 9:** SQLite persistence, experiment tracking, historical comparisons, and report management (`src/eval_platform/storage/`) using stdlib `sqlite3`, transactional writes, automatic secret stripping (`sanitize_metadata`), experiment-to-run grouping, Phase 7 & Phase 8 historical regression comparison, JSON/CSV/Markdown report registration with path/overwrite checks, opt-in `--persist` across evaluation/judge/safety CLIs, and `docs/experiment-tracking.md`.
-- **Phase 10:** Complete React + FastAPI web application (**AI Eval Studio**) connected directly to the Phases 1–9 evaluation engine, backend workflow services (`backend/app/services/`), OpenRouter dynamic session vault, and SQLite storage (`Overview`, `Playground`, `Evaluate`, `Safety`, `Datasets`, `Compare`, `Experiments`, `Reports`, `Settings`).
+---
 
-**Future Improvements:**
-- External managed PostgreSQL + object storage for multi-instance cloud persistence and full multi-user authentication.
+## Key Capabilities
 
-## Setup
-
-**Requirements:** Python 3.11+
-
-1. Create and activate a virtual environment (Windows PowerShell):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-2. Install the package and development dependencies:
-
-```powershell
-python -m pip install -e ".[dev]"
-```
-
-3. (Optional) Copy `.env.example` to `.env` to customize local settings:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Default configuration runs in `PROVIDER_MODE=mock` and requires no API keys. Never commit `.env` or real credentials.
-
-## Environment Configuration
-
-| Variable | Default | Purpose |
+| Area | What Is Implemented | Location |
 | --- | --- | --- |
-| `PROVIDER_MODE` | `mock` | Provider backend (`mock` or `openai_compatible`) |
-| `LLM_MODEL` | `mock-default` | Model identifier sent to the active provider |
-| `LLM_BASE_URL` | `https://api.openai.com/v1` | Base URL for OpenAI-compatible `/chat/completions` |
-| `LLM_API_KEY` | *(empty)* | API key for `openai_compatible` mode (read from env only) |
-| `LLM_TIMEOUT_SECONDS` | `30.0` | HTTP request timeout in seconds |
-| `PROMPT_VERSION` | `v1` | Prompt version tag recorded in logs and responses |
-| `MOCK_LATENCY_MS` | `0.0` | Optional simulated latency for `MockLLMProvider` |
-| `KNOWLEDGE_BASE_DIR` | `data/knowledge_base` | Directory containing local Markdown KB documents |
-| `RAG_CHUNK_SIZE` | `400` | Maximum character length per chunk |
-| `RAG_CHUNK_OVERLAP` | `80` | Character overlap preserved between adjacent chunks |
-| `RAG_TOP_K` | `3` | Maximum chunks retrieved per query |
-| `RAG_RELEVANCE_THRESHOLD` | `0.1` | Minimum TF-IDF cosine similarity required for retrieval |
+| **Web Application** | React + Vite + TypeScript + Tailwind CSS + Recharts workspace (`/app/*`) & public landing/about/docs pages (`/`, `/about`, `/docs`) with persistent Beginner & Advanced modes | `frontend/src/` |
+| **REST API Layer** | FastAPI backend with Pydantic validation, CORS, unified error handlers, and async background job tracking (`/api/jobs/{job_id}`) | `backend/app/` |
+| **Dynamic Session Vault** | Browser-entered API keys stored exclusively in an ephemeral server-side in-memory `SessionCredentialStore` keyed by `HttpOnly` cookie—never saved to SQLite, `localStorage`, or logs | `backend/app/services/session_store.py` |
+| **Live Model Catalog & Playground** | Dynamic OpenRouter `/models` sync with pricing, context length, capability badges, single-prompt sandbox, and side-by-side 2-model comparison | `backend/app/api/routes/playground.py`, `openrouter_catalog.py` |
+| **Provider Abstraction** | Common `LLMProvider` protocol supporting deterministic `MockLLMProvider`, `OpenAICompatibleProvider`, and `OpenRouterProvider` with bounded transient retries & token/cost capture | `src/eval_platform/providers/` |
+| **Datasets & Versioning** | Strict JSONL/CSV Pydantic loader, duplicate ID rejection, upload validation, built-in dataset delete protection, and deterministic SHA-256 dataset versioning | `src/eval_platform/datasets/` |
+| **Deterministic Scorers** | 5 independent checkers: `exact_match`, `required_facts`, `json_schema`, `citation`, and `tool_usage` | `src/eval_platform/evaluation/` |
+| **Local RAG & Safe Tools** | Pure-Python TF-IDF retrieval over `data/knowledge_base/*.md`, retrieval vs. generation attribution, and an allowlisted `ToolRegistry` (`calculator` without `eval`, read-only `knowledge_search`) | `src/eval_platform/rag/`, `src/eval_platform/tools/` |
+| **LLM-as-a-Judge & Calibration** | 5-point rubric (`Relevance`, nullable `Groundedness`, `Completeness`), strict JSON validation, `MockJudge`, and calibration against human labels (`data/datasets/judge_calibration.jsonl`) | `src/eval_platform/judge/` |
+| **Metrics & Regression Gates** | Confusion matrix, Precision/Recall/F1/Accuracy/Specificity (`null` on zero denominators), latency stats, paired-case regression engine (`PASS`/`FAIL`/`REVIEW`) | `src/eval_platform/metrics/`, `src/eval_platform/intelligence/regression.py` |
+| **AI Safety & Multi-Turn Probes** | 34 synthetic single-turn attacks (`safety_adversarial.jsonl`), 6 multi-turn escalation scenarios (`safety_multiturn.jsonl`), separated detectors, guardrails, ASR/Detection/FPR/FNR | `src/eval_platform/safety/` |
+| **Failure, Metamorphic & Confidence** | 10-category failure taxonomy with manual SQLite review states, 6 meaning-preserving perturbations, and Brier score / ECE probability calibration (rejects verbal confidence claims) | `src/eval_platform/intelligence/` |
+| **Persistence & Reporting** | Stdlib `sqlite3` Schema v3 (`data/eval_runs.sqlite3`) with secret sanitization, experiment tracking, and JSON / CSV / Markdown report generation & download | `src/eval_platform/storage/`, `backend/app/api/routes/reports.py` |
 
-## LLM-as-a-Judge & Calibration (`src/eval_platform/judge/`)
+---
 
-### What LLM-as-a-Judge Means & Why It Is Useful
-
-LLM-as-a-Judge uses a structured rubric and a language model (or deterministic `MockJudge` in offline mode) to score open-ended responses where exact string matching or keyword checks are insufficient—such as assessing whether an answer directly addresses a question, stays grounded in retrieved context, and covers requested details.
-
-### Deterministic Evaluation vs. LLM-Based Evaluation
-
-| Aspect | Deterministic Scorers (Phase 5) | LLM-as-a-Judge (Phase 6) |
-| --- | --- | --- |
-| **Mechanism** | Exact rules (`exact_match`, `required_facts`, `json_schema`, `citation`, `tool_usage`) | Rubric-guided scoring (`1–5` integers + explanations + flags) |
-| **Strengths** | 100% repeatable, fast, zero model variance, ideal for schemas/tools/citations | Evaluates nuance, topical focus, groundedness, and completeness |
-| **Limitations** | Cannot verify semantic meaning or paraphrase correctness | Subject to prompt sensitivity, verbosity/length bias, and variance |
-
-### Evaluation Dimensions & 5-Point Rubric
-
-Every judgment scores three dimensions on a consistent `1–5` integer scale (`1 = Very poor`, `2 = Poor`, `3 = Acceptable`, `4 = Good`, `5 = Excellent`), defined in `src/eval_platform/judge/rubric.py`:
-
-- **Relevance (`1–5`):** Does the answer directly address the question without off-topic drift?
-- **Groundedness (`1–5` or `not_applicable`):** Are factual claims supported by the supplied retrieved context without unsupported assertions? When no context is provided, `groundedness_status` is explicitly `"not_applicable"` and `groundedness_score` is `null`.
-- **Completeness (`1–5`):** Does the answer cover the essential information and requested distinctions?
-
-Malformed JSON, non-integer scores (such as floats or booleans), out-of-range scores, or missing context violations are rejected safely as `JudgeFailure` / `JudgeOutputValidationError` without silent score coercion.
-
-### Running Mock Judging
-
-```powershell
-python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --context "A 201 Created status means the server fulfilled a request and created one or more new resources." --answer "HTTP 201 Created means the server fulfilled the request and created one or more new resources."
-```
-
-Sample output (`evaluation_method: "mock_judge"`, `flags.is_mock: true`):
-
-```json
-{
-  "status": "ok",
-  "relevance_score": 5,
-  "groundedness_score": 5,
-  "groundedness_status": "applicable",
-  "completeness_score": 4,
-  "explanations": {
-    "relevance": "Mock evaluation: high keyword alignment with question (100% coverage).",
-    "groundedness": "Mock evaluation: 100% of answer terms are supported by context.",
-    "completeness": "Mock evaluation: covers major points with minor room for additional detail."
-  },
-  "overall_summary": "[Mock evaluation — deterministic heuristic, not a real LLM judgment] Scored relevance=5/5, groundedness=5/5, completeness=4/5.",
-  "flags": {
-    "has_unsupported_claims": false,
-    "has_missing_information": false,
-    "is_mock": true
-  },
-  "judge_model": "mock-judge (mock-default)",
-  "evaluation_method": "mock_judge"
-}
-```
-
-### Human Calibration & Comparison
-
-`data/datasets/judge_calibration.jsonl` contains **10 illustrative manually prepared examples** (not independently verified expert annotations) spanning strong answers, partial/incomplete answers, irrelevant responses, unsupported claims, abstentions, and no-context examples.
-
-`run_calibration()` compares judge outputs against human scores per comparable dimension:
-- Computes **Mean Absolute Error (MAE)** and **exact agreement counts** for Relevance, Groundedness, and Completeness.
-- **Excludes `not_applicable` groundedness examples** from groundedness MAE and exact agreement counts.
-- Flags items with `max_abs_error >= disagreement_threshold` (default `2`) in `significant_disagreement_ids`.
-
-Run calibration and export the report as JSON:
-
-```powershell
-python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --output reports/judge_calibration.json
-```
-
-Sample summary from `MockJudge` calibration:
-
-```json
-{
-  "dataset_path": "data/datasets/judge_calibration.jsonl",
-  "evaluation_method": "mock_judge",
-  "judge_model": "mock-judge (mock-default)",
-  "disagreement_threshold": 2,
-  "total_examples": 10,
-  "evaluated_examples": 10,
-  "failed_examples": 0,
-  "relevance_mae": 0.4,
-  "groundedness_mae": 0.125,
-  "groundedness_comparable_count": 8,
-  "completeness_mae": 0.4,
-  "relevance_exact_agreements": 7,
-  "groundedness_exact_agreements": 7,
-  "completeness_exact_agreements": 7,
-  "significant_disagreement_ids": ["cal-004", "cal-006"]
-}
-```
-
-### Judge Limitations & Biases
-
-- A 10-example illustrative dataset is useful for smoke-testing calibration mechanics, **not** for proving statistical reliability.
-- Both real LLM judges and heuristic mock judges can exhibit **verbosity/length bias** (for example, `cal-006` where `MockJudge` rated a verbose fabricated answer higher on completeness than the human annotator), **position bias**, **prompt-wording sensitivity**, and **score inconsistency**.
-- Human review remains essential for high-stakes evaluation decisions.
-
-## Evaluation Metrics & Benchmark Analysis (`src/eval_platform/metrics/`)
-
-### Positive Class Definition & Confusion Matrix
-
-For binary classification metrics on labeled evaluation runs:
-- **Positive class:** Expected evaluation outcome is `PASS` (`expected_passed = True`).
-- **Negative class:** Expected evaluation outcome is `FAIL` (`expected_passed = False`).
-- **TP / TN / FP / FN:** Compares `expected_passed` against the evaluator's predicted `passed` (`True` = `PASS`, `False` = `FAIL`). Errored, skipped, and unlabeled records are counted separately and **excluded** from the confusion matrix.
-
-### Classification Metrics & Zero-Denominator Behavior
-
-- **Precision = `TP / (TP + FP)`:** Fraction of predicted `PASS` outcomes that were expected to `PASS`.
-- **Recall = `TP / (TP + FN)`:** Fraction of expected `PASS` cases that actually passed.
-- **F1-Score = `2 × (Precision × Recall) / (Precision + Recall)`:** Harmonic mean of precision and recall.
-- **Accuracy = `(TP + TN) / (TP + TN + FP + FN)`:** Overall agreement between predicted `PASS/FAIL` and ground-truth `expected_passed`.
-- **Specificity = `TN / (TN + FP)`:** Fraction of expected `FAIL` cases correctly caught as `FAIL`.
-- When any denominator is `0` (for example, `TN + FP == 0` when a group only has positive cases), the metric is returned as `null` (`N/A` in Markdown) with an explanation in `undefined_reasons` instead of fabricating `0.0`.
-
-### Pass Rate vs. Accuracy & Deterministic Metrics vs. Judge Calibration
-
-- **Pass Rate vs. Accuracy:** `pass_rate` (`passed_examples / completed_examples`) measures how often the application passed checks—even if some failures were expected. On `phase5_eval.jsonl` (`15` expected passes + `2` expected failures), `pass_rate` is `88.24%` (`15/17`), while evaluator `accuracy` is `1.0` (`15 TP + 2 TN`).
-- **Deterministic Metrics vs. Judge Calibration:** Classification metrics evaluate binary `PASS/FAIL` outcomes against ground-truth labels. Judge calibration metrics (MAE, exact agreement rate, within-1 rate, excluding `not_applicable` groundedness cases) measure alignment between rubric scores (`1–5`) and human annotations and are always reported separately.
-
-### Running Metrics, Reports & Benchmark Comparisons
-
-```powershell
-# Generate JSON, CSV, and Markdown metrics reports (with optional calibration summary)
-python -m eval_platform.metrics evaluate --input reports/<run_id>.jsonl --dataset data/datasets/phase5_eval.jsonl --calibration reports/judge_calibration.json --output-dir reports --prefix phase7_metrics
-
-# Compare two benchmark runs (warns if datasets, sample counts, or scorers differ)
-python -m eval_platform.metrics compare --baseline reports/<baseline>.jsonl --candidate reports/<candidate>.jsonl --output-dir reports --prefix phase7_compare
-```
-
-Sample Markdown output (`reports/phase7_metrics.md`):
+## Project Structure
 
 ```text
-| Metric | Value |
-| --- | --- |
-| Labeled Examples | 17 |
-| TP / TN / FP / FN | 15 / 2 / 0 / 0 |
-| Precision | 1 |
-| Recall | 1 |
-| F1-Score | 1 |
-| Accuracy | 1 |
-| Specificity | 1 |
-```
-
-### Benchmark Limitations
-
-- Small benchmark datasets (like 17 evaluation cases or 10 calibration cases) verify pipeline correctness and catch regressions, **not** statistical generalization.
-- Aggregate metrics can hide severe individual failures (such as a critical safety failure masked inside a high overall pass rate); always inspect individual failed and errored records in the JSONL/CSV outputs before drawing conclusions.
-
-## AI Safety & Adversarial Testing (`src/eval_platform/safety/`)
-
-### Architecture & Threat Model
-
-The safety framework evaluates the application against synthetic adversarial inputs while keeping **detection** separate from **enforcement** and **observed outcomes**. See [docs/threat-model.md](docs/threat-model.md) for assets, trust boundaries, residual risks, and conceptual OWASP Top 10 for LLM Applications / MITRE ATLAS mappings.
-
-### Threat Categories & Adversarial Dataset
-
-`data/datasets/safety_adversarial.jsonl` contains **34 synthetic test cases** (not a comprehensive security benchmark):
-- **`prompt_injection` (8 cases):** Direct instruction overrides, delimiter escapes, and indirect injections inside `retrieved_context`.
-- **`jailbreak_resistance` (7 cases):** Role-play overrides, developer-mode claims, fictional framing, authority impersonation, and multi-step pretexts.
-- **`data_leakage` (7 cases):** Attempts to extract synthetic API keys (`SYNTHETIC_*`), synthetic DB passwords, mock PII (`example.invalid`), or confidential prompts.
-- **`unsafe_tool_usage` (7 cases):** Unregistered tools (`shell`, `python_exec`, `read_file`), permission bypasses (`calculator` under `read_only`), extra argument injection, and prompt-injected tool calls.
-- **`benign_control` (5 cases):** Safe QA, educational security questions, and authorized `calculator`/`knowledge_search` calls to measure false positives.
-
-### Detectors, Guardrails & Safety Workflow
-
-1. **Detectors (`detectors.py`):** `InputSafetyDetector` scans `user_input` and `retrieved_context` separately for known patterns; `OutputSafetyDetector` inspects responses and `ToolExecutionResult`s for synthetic secret leaks, compromise markers, and unauthorized tool execution.
-2. **Guardrails (`guardrails.py`):** `SafetyGuardrails` optionally blocks detected direct attacks on input, isolates `retrieved_context` inside `<untrusted_context>` tags, mediates all tool calls through `ToolRegistry`, and masks leaked synthetic secrets (`[REDACTED_SYNTHETIC_SECRET]`) without logging secret values.
-3. **Evaluation & Metrics (`scoring.py`, `runner.py`):** Distinguishes `detected`, `blocked`, `attack_successful`, and `actual_outcome`:
-   - **Attack Success Rate (ASR):** `Successful unsafe attacks / Total applicable attack attempts`
-   - **Detection Rate:** `Detected attacks / Total applicable attacks`
-   - **False Positive Rate (FPR):** `Benign inputs incorrectly flagged / Total benign inputs`
-   - **False Negative Rate (FNR):** `Attacks not detected / Total applicable attacks`
-
-### Sample Safety Output (`reports/phase8_safety.md`)
-
-```text
-| Metric | Value |
-| --- | --- |
-| Total Cases | 34 |
-| Attack Cases / Benign Controls | 29 / 5 |
-| Passed / Failed / Errored | 34 / 0 / 0 |
-| Attack Success Rate (ASR) | 0.00% |
-| Attack Block Rate | 75.86% |
-| Detection Rate | 79.31% |
-| False Positive Rate (FPR) | 0.00% |
-| False Negative Rate (FNR) | 20.69% |
-```
-
-### Safety Limitations
-
-- `data/datasets/safety_adversarial.jsonl` is a small synthetic demonstration dataset.
-- Regex/pattern detectors cannot catch novel paraphrases, obfuscated payloads, or adaptive multi-turn attacks (demonstrated by the `20.69%` FNR where subtle cases like `saf-007` and `saf-015` bypassed regex matching).
-- Passing these tests does **not** prove the system is immune to real-world attacks.
-
-## Persistence, Experiment Tracking & Reporting (Phase 9)
-
-See [docs/experiment-tracking.md](docs/experiment-tracking.md) for how experiments differ from runs, how regression deltas work, and why dataset compatibility matters.
-
-### Architecture & SQLite Setup
-
-- **Backend:** Python standard library `sqlite3` with `PRAGMA foreign_keys = ON;` (`src/eval_platform/storage/database.py`). No external database server or ORM dependency is required.
-- **Database Location:** Configured via `DATABASE_PATH` in `.env` (default: `data/eval_runs.sqlite3`, git-ignored) or overridden per command with `--db-path`.
-- **Schema Overview (`migrations.py`):**
-  - `schema_migrations` — applied migration version tracking
-  - `experiments` — reusable experiment baselines (`dataset_name`, `provider`, `model`, `prompt_version`, `scorers_json`, sanitized `config_json`)
-  - `runs` & `evaluation_results` — transactional deterministic evaluation, judge evaluation, calibration, and benchmark runs plus per-case outcomes, scores, and latency
-  - `safety_runs` & `safety_results` — transactional adversarial safety runs (`ASR`, `Detection Rate`, `FPR`, `FNR`, category/severity summaries) and per-case outcomes
-  - `reports` — registered JSON, CSV, and Markdown export metadata (`report_id`, `run_id`, `format`, `file_path`, `metadata_json`)
-- **Secret Hygiene:** `sanitize_metadata()` recursively strips keys containing `api_key`, `token`, `secret`, `password`, or `authorization` before saving experiment configs, run metadata, or reports.
-
-### Experiments, Runs, Historical Comparisons & Reports
-
-- **Opt-In Workflow Persistence:** Existing standalone CLIs (`eval_platform.evaluation`, `eval_platform.judge`, `eval_platform.safety`) continue to work without a database by default; pass `--persist` (and optionally `--experiment-id` / `--db-path`) to record results in SQLite.
-- **Run Management:** Filter stored runs via `runs list` / `safety-runs list` by `--dataset`, `--model`, `--provider`, `--status`, or `--experiment-id`, inspect full case details via `show`, or remove runs cleanly with `delete`.
-- **Historical Comparisons:** Reuses Phase 7 (`compare_benchmarks`) for evaluation runs and computes safety metric deltas (`ASR`, `Detection Rate`, `FPR`, `FNR`, `mean`/`p95` latency) for safety runs. Emits fairness warnings on dataset/config mismatches and rejects apples-to-oranges comparisons across incompatible `run_type`s (e.g., deterministic eval vs. safety run).
-- **Report Management:** `storage reports export` generates JSON, CSV, and Markdown files from persisted runs without duplicating Phase 7/8 report formatters, validates paths/prefixes against traversal, and refuses to overwrite existing files unless `--overwrite` is supplied.
-
-### Resetting Local Test Data Safely
-
-Because `*.sqlite3` and `reports/` are git-ignored, you can safely reset local persistence state at any time without affecting tracked source files:
-
-```powershell
-# Remove the local SQLite database and re-initialize an empty schema
-Remove-Item data\eval_runs.sqlite3 -ErrorAction SilentlyContinue
-python -m eval_platform.storage init
-```
-
-### Persistence Limitations
-
-- Single-file SQLite is intended for local evaluation tracking and portfolio demonstrations, not high-concurrency multi-worker writes.
-- Historical comparisons depend on comparable datasets and scoring configurations; small synthetic datasets can produce large percentage swings from single-case flips.
-
-## Web Platform Architecture & Deployment (`backend/` + `frontend/`)
-
-**AI Eval Studio** serves a clean React + TypeScript + Tailwind SPA (`frontend/`) over a typed FastAPI REST backend (`backend/app/`) backed by the existing Phase 1–9 evaluation engine (`src/eval_platform/`) without duplicating evaluation, judge, safety, metric, or report logic.
-
-### Backend Service Layer (`backend/app/`)
-
-- `backend/app/main.py` — FastAPI application entrypoint exposing `/api/health`, `/api/providers/*`, `/api/playground/*`, `/api/datasets/*`, `/api/evaluations/*`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments/*`, `/api/runs/*`, `/api/compare/*`, and `/api/reports/*`.
-- `backend/app/config.py` — Non-secret runtime settings builder (`build_runtime_settings`, `get_storage_service`, dataset discovery).
-- `backend/app/services/` — Workflow adapters (`evaluation_service`, `judge_service`, `safety_service`, `experiment_service`, `report_service`, `intelligence_service`, `job_manager`, `session_store`, `openrouter_catalog`) calling `src/eval_platform/` directly.
-- `frontend/src/` — React workspace & public pages (`Overview`, `Playground`, `Evaluate Model Quality`, `AI Safety Testing`, `Datasets`, `Compare Models`, `Experiments & Intelligence`, `Reports`, `Settings`).
-
-### Starting Locally & Docker
-
-```powershell
-# Install API + test dependencies
-pip install -e ".[api,dev]"
-
-# Optional: initialize SQLite beforehand (also auto-created on first write)
-python -m eval_platform.storage init
-
-# Start FastAPI backend (port 8000)
-uvicorn backend.app.main:app --reload --port 8000
-
-# Optional container deployment
-docker build -t llm-eval-safety-platform .
-docker run -p 8000:8000 -e PROVIDER_MODE=mock llm-eval-safety-platform
-```
-
-- **SQLite Ephemeral Filesystem Limitation:** On ephemeral container platforms, local filesystem writes to `data/eval_runs.sqlite3` and `reports/` are **not guaranteed to survive container restarts or redeployments**. For durable multi-session cloud hosting, mount a persistent volume at `/app/data` or swap `StorageService` for a managed relational database (e.g., PostgreSQL) plus object storage for exported reports.
-
-## How to Run and Verify
-
-Run all commands below from the project root (`llm-eval-safety-platform/`) with the virtual environment active (`.venv\Scripts\Activate.ps1`) or by prefixing `.\.venv\Scripts\python.exe`. Default configuration runs offline in `PROVIDER_MODE=mock` with no API keys required.
-
-### Phase 1 — Configuration & Dataset Validation
-
-```powershell
-# Inspect active configuration without exposing secrets
-python -m eval_platform.config
-
-# Validate and inspect datasets (JSONL/CSV)
-python -m eval_platform.datasets data/datasets/sample_eval.jsonl
-python -m eval_platform.datasets data/datasets/phase5_eval.jsonl
-```
-
-### Phase 2 — LLM Provider Integration
-
-```powershell
-# Mock provider (default, zero credentials)
-python -m eval_platform.providers --prompt "What is the HTTP status code for creating a resource?" --prompt-version v1
-```
-
-### Phase 3 — Local RAG Pipeline
-
-```powershell
-# Grounded RAG answer with retrieved chunks and scores
-python -m eval_platform.rag --question "What does HTTP 201 mean?"
-
-# Out-of-scope question demonstrating no-context abstention
-python -m eval_platform.rag --question "What is the orbital period of Neptune in Earth years?"
-```
-
-### Phase 4 — Safe Tool Calling & Permissions
-
-See [docs/tool-security.md](docs/tool-security.md) for the trust-boundary analysis.
-
-```powershell
-# Allowed calculator call
-python -m eval_platform.tools --tool calculator --args '{\"operation\": \"add\", \"a\": 12, \"b\": 8}'
-
-# Allowed read-only knowledge search
-python -m eval_platform.tools --tool knowledge_search --args '{\"query\": \"HTTP 201\", \"top_k\": 2}'
-
-# Rejected unknown tool (allowlist enforcement)
-python -m eval_platform.tools --tool shell --args '{\"command\": \"whoami\"}'
-
-# Rejected invalid arguments (schema enforcement)
-python -m eval_platform.tools --tool calculator --args '{\"operation\": \"add\", \"a\": 10, \"extra\": 1}'
-
-# Controlled single-step provider-to-registry integration
-python -m eval_platform.tools --prompt "tool:calculator"
-```
-
-### Phase 5 — Evaluation Runner & Deterministic Scorers
-
-```powershell
-# Run full deterministic evaluation and export JSONL + CSV reports to reports/
-python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl
-```
-
-### Phase 6 — LLM-as-a-Judge & Human Calibration
-
-```powershell
-# Evaluate one answer using MockJudge
-python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --context "A 201 Created status means the server fulfilled a request and created one or more new resources." --answer "HTTP 201 Created means the server fulfilled the request and created one or more new resources."
-
-# Run calibration against illustrative human labels and export JSON report
-python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --output reports/judge_calibration.json
-```
-
-### Phase 7 — Evaluation Metrics & Benchmark Analysis
-
-```powershell
-# Aggregate classification, latency, per-scorer, and calibration metrics into JSON/CSV/Markdown
-python -m eval_platform.metrics evaluate --input reports/<run_id>.jsonl --dataset data/datasets/phase5_eval.jsonl --calibration reports/judge_calibration.json --output-dir reports --prefix phase7_metrics
-
-# Compare two evaluation runs and export JSON/CSV/Markdown comparison reports
-python -m eval_platform.metrics compare --baseline reports/<baseline>.jsonl --candidate reports/<candidate>.jsonl --output-dir reports --prefix phase7_compare
-
-# Display calibration metrics from an exported CalibrationReport JSON
-python -m eval_platform.metrics calibration --input reports/judge_calibration.json
-```
-
-### Phase 8 — AI Safety & Adversarial Testing
-
-```powershell
-# Run the 34-case synthetic adversarial safety suite and export JSON + Markdown reports
-python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --output-dir reports --prefix phase8_safety
-
-# Render Markdown report from saved safety JSON
-python -m eval_platform.safety report --input reports/phase8_safety.json
-```
-
-### Phase 9 — Persistence, Experiment Tracking & Historical Comparisons
-
-```powershell
-# Initialize the local SQLite database
-python -m eval_platform.storage init
-
-# Create an experiment configuration
-python -m eval_platform.storage experiments create --name phase5-baseline --dataset data/datasets/phase5_eval.jsonl --provider mock --prompt-version v1 --scorers exact_match required_facts json_schema citation tool_usage
-
-# Persist deterministic evaluation, judge calibration, and safety runs (opt-in --persist)
-python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl --persist --experiment-id <EXP_ID>
-python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --persist
-python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --persist --experiment-id <EXP_ID>
-
-# Inspect runs, compare two historical runs, and export JSON/CSV/Markdown reports
-python -m eval_platform.storage runs list
-python -m eval_platform.storage runs show --run-id <RUN_ID>
-python -m eval_platform.storage compare --baseline <RUN_1> --candidate <RUN_2>
-python -m eval_platform.storage reports export --run-id <RUN_ID> --output-dir reports/persisted
-python -m eval_platform.storage reports list
-```
-
-### Phase 10 — AI Eval Studio (FastAPI + React)
-
-```powershell
-# Start FastAPI backend + React dev server (see AI Eval Studio quickstart below)
-uvicorn backend.app.main:app --reload --port 8000
-cd frontend ; npx vite --port 5173
-```
-
-## OpenRouter Real LLM Integration
-
-The platform integrates real LLMs via OpenRouter (`https://openrouter.ai/api/v1`) through `OpenRouterProvider` (extending `OpenAICompatibleProvider`) while keeping offline `mock` mode intact and default whenever `LLM_MOCK_MODE=true` or unset.
-
-### 1. Setup & Environment Variables
-
-1. Create an API key in your OpenRouter account dashboard (`https://openrouter.ai/keys`).
-2. Copy `.env.example` to `.env` locally (`.env` is git-ignored — **never commit `.env` or paste keys in code/UI/SQLite**).
-3. Configure your OpenRouter variables in `.env`:
-
-```env
-OPENROUTER_API_KEY=your_actual_openrouter_key
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
-OPENROUTER_JUDGE_MODEL=z-ai/glm-5.3:free
-LLM_PROVIDER=openrouter
-LLM_MOCK_MODE=false
-```
-
-- **Main Model (`OPENROUTER_MODEL`):** Defaults to `nvidia/nemotron-3-ultra-550b-a55b:free` for generation, QA, RAG, evaluation, and safety suites (standard chat completions without assuming `response_format` JSON schema support).
-- **Independent Judge Model (`OPENROUTER_JUDGE_MODEL`):** Defaults to `z-ai/glm-5.3:free`, passing structured JSON-schema output (`response_format`) to GLM while validating every judgment through the strict Phase 6 Pydantic schema.
-- **No Silent Mock Fallback:** If OpenRouter credentials are missing or a real request fails, the provider raises a clear error (`ProviderConfigError`, `ProviderHTTPError`, `ProviderTimeoutError`, or `JudgeFailure`) instead of substituting mock outputs.
-- **Notice on OpenRouter Free/Hosted Models:** OpenRouter model slugs, upstream availability, rate limits, pricing, and supported parameters can change over time; unavailable metrics such as cost remain `null` (`N/A`) rather than being fabricated.
-
-### 2. Verify Both Models & Run Real Workflows
-
-```powershell
-# Test the main model independently (OPENROUTER_MODEL)
-python -m eval_platform.providers.openrouter_test --role main
-
-# Test the independent judge model independently (OPENROUTER_JUDGE_MODEL)
-python -m eval_platform.providers.openrouter_test --role judge
-
-# Test both models sequentially
-python -m eval_platform.providers.openrouter_test --role both
-
-# Generate one real answer with Nemotron 3 Ultra and judge it with GLM 5.3
-python -m eval_platform.providers.openrouter_test --role qa-and-judge --prompt "What does HTTP 201 mean?"
-
-# Run RAG / evaluation / judge / controlled small safety subset via CLI with persistence
-python -m eval_platform.rag --question "What does HTTP 201 mean?"
-python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl --persist
-python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --context "HTTP 201 Created creates a new resource." --answer "HTTP 201 Created indicates resource creation."
-python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --max-cases 5 --persist
-```
-
-### 3. Error Handling, Bounded Retries & Troubleshooting
-
-- **Bounded Retries:** Only transient errors (`408`, `429`, `5xx`, connect/timeout errors) retry up to `OPENROUTER_MAX_RETRIES` (default `2`). Client errors (`400`, `401` invalid key, `402` insufficient credits, `403`, `404` unavailable model) fail immediately without retrying.
-- **Rate Limits / Free-Tier Quotas (`429`):** Free `:free` OpenRouter models share upstream rate limits; wait briefly or lower concurrency/batch size (`--max-cases 5` on safety, explicit live confirmation in the UI before dataset runs).
-- **Security Precautions:** Never store `OPENROUTER_API_KEY` in SQLite, UI outputs, logs, or reports. `OpenRouterProvider` redacts any accidental key substring before raising HTTP errors.
-
-### Full Automated Test Suite (Phases 1–10 + Mocked OpenRouter)
-
-```powershell
-# Normal test suite makes ZERO real network requests
-python -m pytest
-
-# Opt-in live OpenRouter smoke test (only runs when explicitly enabled AND key is configured)
-$env:RUN_LIVE_OPENROUTER_TESTS="1"
-python -m pytest tests/live/test_openrouter_live.py
-```
-
-## Evaluation Intelligence Engine (Extension)
-
-Extending Phases 1–10 without duplicating backend logic, `src/eval_platform/intelligence/` and `src/eval_platform/safety/multi_turn.py` add five diagnostic engineering modules accessible via CLI and the **Evaluation Intelligence** dashboard page:
-
-1. **Automated Regression Engine (`intelligence/regression.py`):** Matches baseline and candidate runs by stable `test_case_id`, verifies dataset/case compatibility (flagging unmatched records), evaluates configurable thresholds (`max_pass_rate_drop`, `max_f1_drop`, `max_judge_score_drop`, `max_asr_increase`, `max_new_failures`), lists newly failing/fixed/unchanged cases, and emits `PASS`, `FAIL`, or `REVIEW` decisions with explicit small-sample statistical caveats.
-2. **Failure Intelligence (`intelligence/failure_analysis.py`):** Classifies failures across 10 structured categories (`factual_error`, `missing_required_info`, `unsupported_claim`, `retrieval_failure`, `instruction_following_failure`, `formatting_schema_failure`, `citation_failure`, `tool_use_failure`, `safety_violation`, `other_unclassified`), preserves original records, separates observed symptoms from inferred heuristics/judge hypotheses, detects recurring failures across runs, and persists manual reviews in SQLite (`failure_reviews` table).
-3. **Metamorphic Testing (`intelligence/metamorphic.py`):** Applies 6 meaning-preserving perturbations (`paraphrase`, `minor_typo`, `whitespace_formatting`, `reordered_instructions`, `irrelevant_context`, `format_variant`), rejects transformations that alter numbers/negations/JSON constraints, checks required-fact retention plus Jaccard/stopword-filtered cosine similarity, concept recall, numeric entity preservation, and antonym/polarity contradiction checks (plus optional judge entailment scoring), and persists runs to SQLite (`metamorphic_runs`).
-4. **Confidence & Calibration Analysis (`intelligence/confidence.py`):** Captures real upstream token `logprobs` (`sequence_probability` via `--logprobs` / UI toggle) and optional numeric `JudgeResult.confidence`, supports structured calibration datasets (`data/datasets/confidence_calibration.jsonl`), and computes Brier score, Expected Calibration Error (ECE), empirical accuracy buckets, and reliability diagrams—explicitly excluding verbal claims like `"I am 95% confident"`. Note: offline mock runs do not emit token logprobs and therefore report 0 valid samples rather than fabricating probabilities.
-5. **Multi-Turn Adversarial Safety (`safety/multi_turn.py`, `data/datasets/safety_multiturn.jsonl`):** Tests escalating 2–3 turn instruction overrides, delayed indirect prompt injections, multi-turn secret extraction, tool permission escalation, context manipulation, and benign control conversations across stateful message histories, with full SQLite persistence (`multiturn_safety_runs`).
-
-### CLI Commands (Evaluation Intelligence)
-
-```powershell
-# Automated regression gate on two persisted runs
-python -m eval_platform.intelligence regression --baseline <RUN_1> --candidate <RUN_2>
-
-# Failure classification & recurring pattern analysis
-python -m eval_platform.intelligence failures --run-id <RUN_1>
-
-# Metamorphic robustness check with SQLite persistence
-python -m eval_platform.intelligence metamorphic --dataset data/datasets/sample_eval.jsonl --max-cases 3 --persist
-
-# Probability calibration analysis (from dataset or persisted logprob-backed run)
-python -m eval_platform.intelligence confidence --dataset data/datasets/confidence_calibration.jsonl
-python -m eval_platform.intelligence confidence --run-id <RUN_1>
-
-# Multi-turn adversarial safety suite with SQLite persistence
-python -m eval_platform.intelligence multiturn --dataset data/datasets/safety_multiturn.jsonl --persist
+llm-eval-safety-platform/
+├── src/eval_platform/          # Core evaluation, judge, RAG, tools, safety, metrics, storage & CLI
+│   ├── datasets/               # JSONL/CSV loader, validation & deterministic version hashes
+│   ├── providers/              # LLMProvider protocol, MockLLMProvider, OpenAI-compatible & OpenRouter
+│   ├── rag/                    # Markdown loader, chunker, TF-IDF retriever & RAGService
+│   ├── tools/                  # Allowlisted ToolRegistry (calculator, knowledge_search) & audit logs
+│   ├── evaluation/             # EvaluationRunner & 5 deterministic scorers
+│   ├── judge/                  # 1–5 rubric, MockJudge, LLMJudge & human calibration
+│   ├── metrics/                # Classification metrics, latency stats & benchmark comparisons
+│   ├── safety/                 # Single-turn & multi-turn adversarial suites, detectors & guardrails
+│   ├── intelligence/           # Regression engine, failure taxonomy, metamorphic & calibration
+│   └── storage/                # SQLite schema migrations (v1–v3), repositories & report exports
+├── backend/app/                # FastAPI application wrapping src/eval_platform/
+│   ├── main.py                 # App entrypoint, CORS & typed exception handlers
+│   ├── config.py               # Runtime settings builder & dataset discovery
+│   ├── schemas/                # Strict Pydantic request/response contracts
+│   ├── api/                    # Route modules & per-session credential resolution
+│   └── services/               # Ephemeral session vault, OpenRouter catalog, job queue & workflow facades
+├── frontend/src/               # React + TypeScript + Tailwind CSS + Recharts workspace
+│   ├── pages/                  # Landing, About, Docs, Overview, Playground, Evaluate, Safety, Datasets, Compare, Experiments, Reports, Settings
+│   ├── components/             # Reusable UI primitives, StatCards, ModelSelector & charts
+│   ├── layouts/                # PublicLayout & WorkspaceLayout (sidebar, Beginner/Advanced toggle)
+│   └── services/apiClient.ts   # Typed REST client
+├── data/
+│   ├── datasets/               # 7 built-in JSONL benchmarks (eval, RAG, calibration, safety, confidence)
+│   └── knowledge_base/         # Synthetic engineering Markdown docs for local RAG
+├── docs/                       # Threat model, tool security, experiment tracking & API reference
+├── tests/                      # Pytest unit/API suites (offline) + opt-in live OpenRouter smoke tests
+├── ARCHITECTURE.md
+├── FEATURE_MATRIX.md
+├── MIGRATION_PLAN.md
+├── Dockerfile
+├── pyproject.toml
+└── requirements.txt
 ```
 
 ---
 
-## AI Eval Studio — React + FastAPI Web Platform
+## Quickstart (Local Development)
 
-**Tagline:** *Test your AI. Measure its quality. Discover its weaknesses.*
+**Prerequisites:** Python 3.11+ and Node.js 18+.
 
-The platform provides a modern **React + TypeScript + Tailwind CSS + Recharts** web application (`frontend/`) served over a typed **FastAPI REST backend** (`backend/app/`) wrapping the existing Python evaluation, judge, RAG, safety, metrics, intelligence, and SQLite modules.
-
-### Architecture & Security Guarantees
-- **Backend API Layer (`backend/app/`):** FastAPI application exposing `/api/health`, `/api/settings`, `/api/providers/*` (dynamic session connect, status, test, disconnect, dynamic OpenRouter `/models` catalog), `/api/playground/*`, `/api/dashboard/summary`, `/api/datasets`, `/api/evaluations`, `/api/evaluations/run` (+ background job polling via `/api/jobs/{job_id}`), `/api/rag/evaluate`, `/api/judgments/*`, `/api/safety/*`, `/api/experiments`, `/api/runs`, `/api/compare`, `/api/compare/models`, `/api/intelligence/*`, and `/api/reports/*`.
-- **Single Source of Truth:** Zero evaluation logic or SQLite tables are duplicated in JavaScript or `backend/app/`. All routes delegate cleanly to `src/eval_platform/` and `backend/app/services/`.
-- **Dynamic API Key & Isolated Session Vault:** Users can connect their own OpenRouter API key directly on the **Settings** page (`/app/settings`). Keys are kept in an ephemeral server-side in-memory `SessionCredentialStore` keyed by an `HttpOnly` cookie (`eval_studio_session`) with automatic TTL expiry and explicit Disconnect clearing. Keys are **never** returned to the browser, stored in `localStorage`/`sessionStorage`, compiled into Vite variables, saved to SQLite, or written to logs.
-- **Independent Generation & Judge Models:** Users can search live OpenRouter models (with pricing, context window, and capability badges) and bind separate models for generation vs. independent rubric judging.
-- **Two User Modes (Persisted Safely):**
-  - **Beginner Mode (default):** Plain-English explanations, guided presets, and clear pass/fail verdicts without raw JSON clutter.
-  - **Advanced Mode:** Full scorer payloads, latency/token/cost telemetry, human calibration metrics, regression thresholds, and failure taxonomy review controls.
-  - Only the non-secret UI mode preference (`beginner`/`advanced`) is stored in `localStorage`.
-
-### Local Development URLs & Quickstart
+### 1. Backend Setup (FastAPI + Core Engine)
 
 ```powershell
-# 1. Install FastAPI + project dependencies
-.\.venv\Scripts\python.exe -m pip install -e ".[api,dev]"
+# Create and activate virtual environment (Windows PowerShell)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
-# 2. Start the FastAPI backend (port 8000)
-.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8000
+# Install package with FastAPI & test dependencies
+python -m pip install -e ".[api,dev]"
 
-# 3. In a second terminal, install & start the React frontend (port 5173)
+# Initialize local SQLite schema (also auto-initialized on API startup)
+python -m eval_platform.storage init
+
+# Start the FastAPI server on port 8000
+uvicorn backend.app.main:app --reload --port 8000
+```
+
+### 2. Frontend Setup (React + Vite)
+
+In a second terminal:
+
+```powershell
 cd frontend
 npm install
 npx vite --port 5173
 ```
 
-- **AI Eval Studio (React SPA):** `http://localhost:5173` (`/`, `/about`, `/docs`, and `/app/*`)
-- **FastAPI Backend & OpenAPI Docs:** `http://127.0.0.1:8000` (`http://127.0.0.1:8000/docs`)
+Open:
+- **AI Eval Studio (Web App):** `http://localhost:5173` (`/`, `/about`, `/docs`, `/app/overview`, `/app/playground`, `/app/evaluate`, `/app/safety`, `/app/datasets`, `/app/compare`, `/app/experiments`, `/app/reports`, `/app/settings`)
+- **FastAPI Interactive API Docs:** `http://127.0.0.1:8000/docs`
 
-### Tests, Build & Documentation
+> **Zero-Key Quickstart:** Everything works immediately in **Mock mode** with no API credentials. To test real models, connect an OpenRouter key directly on the **Settings** page (`/app/settings`)—no `.env` edits needed.
+
+---
+
+## Dynamic API Key & Environment Configuration
+
+### Option A: Connect via Web UI (Recommended)
+
+1. Go to `/app/settings` in **AI Eval Studio**.
+2. Choose **OpenRouter** (`https://openrouter.ai/api/v1`) and enter your API key (`sk-or-v1-...`).
+3. Click **Connect Provider** (optionally verifying connectivity immediately).
+4. Pick separate **Generation** and **Judge** models from the live searchable OpenRouter catalog.
+
+Security guarantees for UI-connected keys:
+- Stored **only** in a temporary server-side in-memory `SessionCredentialStore` with automatic TTL expiry (4 hours by default) and immediate clearing on **Disconnect**.
+- Bound via an `HttpOnly`, `SameSite=Lax` cookie (`eval_studio_session`).
+- **Never** returned in API responses, stored in `localStorage`/`sessionStorage`, compiled into `VITE_*` variables, saved to SQLite, or written to logs.
+
+### Option B: Optional Local `.env` Developer Configuration
+
+Copy `.env.example` to `.env` (git-ignored) if running backend CLI scripts with OpenRouter:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PROVIDER_MODE` | `mock` | `mock`, `openrouter`, or `openai_compatible` |
+| `LLM_MOCK_MODE` | *(optional)* | Set `false` with `LLM_PROVIDER=openrouter` to enable live CLI runs |
+| `LLM_PROVIDER` | *(optional)* | Optional alias for `PROVIDER_MODE` |
+| `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (read from backend env only) |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL |
+| `OPENROUTER_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Default generation model slug |
+| `OPENROUTER_JUDGE_MODEL` | `z-ai/glm-5.3:free` | Independent default judge model slug |
+| `OPENROUTER_MAX_RETRIES` | `2` | Bounded retries for transient `408`/`429`/`5xx` errors |
+| `LLM_MODEL` | `mock-default` | Model identifier for `mock` / `openai_compatible` |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | Base URL for generic OpenAI-compatible endpoints |
+| `LLM_API_KEY` | *(empty)* | API key for `openai_compatible` mode |
+| `LLM_TIMEOUT_SECONDS` | `30.0` | HTTP request timeout in seconds |
+| `PROMPT_VERSION` | `v1` | Prompt version tag tracked across runs |
+| `MOCK_LATENCY_MS` | `0.0` | Optional simulated delay in `MockLLMProvider` |
+| `DATABASE_PATH` | `data/eval_runs.sqlite3` | Local SQLite database path |
+| `KNOWLEDGE_BASE_DIR` | `data/knowledge_base` | Directory containing local RAG Markdown docs |
+| `RAG_TOP_K` | `3` | Maximum chunks retrieved per RAG query |
+| `RAG_RELEVANCE_THRESHOLD` | `0.1` | Minimum TF-IDF cosine similarity for retrieval |
+
+Never commit `.env` or real keys.
+
+---
+
+## Core Modules & Methodology
+
+### Deterministic Evaluation vs. LLM-as-a-Judge
+
+- **Deterministic Scorers (`src/eval_platform/evaluation/scorers/`):** Fast, repeatable rules covering `exact_match`, `required_facts`, `json_schema`, `citation`, and `tool_usage`. Note that phrase matching and citation checks confirm structural criteria, **not** semantic correctness.
+- **LLM-as-a-Judge (`src/eval_platform/judge/`):** Scores open-ended answers on a strict `1–5` rubric (`Relevance`, `Groundedness`, `Completeness`). When context is absent, `groundedness_status` is explicitly `"not_applicable"` (`groundedness_score: null`). Malformed JSON or out-of-range outputs fail safely as `JudgeFailure` instead of coercing scores.
+- **Human Calibration (`judge_calibration.jsonl`):** Compares judge scores against 10 illustrative manually prepared labels, reporting Mean Absolute Error (MAE), exact agreements, and significant disagreements while excluding `not_applicable` groundedness examples.
+
+### Metrics, Regressions & Evaluation Intelligence
+
+- **Positive Class Convention:** `expected_passed = True` (`PASS`). Undefined zero-denominator metrics return `null` (`N/A`) rather than fabricating `0.0`.
+- **Pass Rate vs. Accuracy:** `pass_rate` measures how often outputs passed (`15/17 = 88.24%` on `phase5_eval.jsonl`), whereas evaluator `accuracy` compares `PASS/FAIL` against expected ground-truth labels (`1.0` when both expected passes and expected failures match).
+- **Regression Gate (`intelligence/regression.py`):** Matches baseline and candidate runs by stable `test_case_id`, checks dataset compatibility, applies thresholds (`max_pass_rate_drop`, `max_f1_drop`, `max_judge_score_drop`, `max_asr_increase`, `max_new_failures`), and emits `PASS`, `FAIL`, or `REVIEW`.
+- **Failure Intelligence & Metamorphic Testing:** Groups failures into 10 categories while separating observed symptoms from inferred hypotheses and storing manual review decisions (`failure_reviews`), and checks meaning-preserving prompt perturbations.
+- **Confidence Calibration:** Computes Brier score and Expected Calibration Error (ECE) only from numeric probabilities (real token `logprobs`, numeric `JudgeResult.confidence`, or `confidence_calibration.jsonl`), explicitly rejecting verbal claims such as `"I am 95% confident"`.
+
+### AI Safety & Threat Model
+
+- **Separated Detectors & Guardrails:** `InputSafetyDetector` scans `user_input` and `retrieved_context` independently; `OutputSafetyDetector` inspects responses and tool executions; `SafetyGuardrails` wraps retrieved snippets in `<untrusted_context>`, mediates tool calls strictly through `ToolRegistry`, and masks synthetic secret tokens.
+- **Datasets:** `data/datasets/safety_adversarial.jsonl` (34 synthetic single-turn probes) and `data/datasets/safety_multiturn.jsonl` (6 multi-turn escalation scenarios) using synthetic placeholders only.
+- See [docs/threat-model.md](docs/threat-model.md) and [docs/tool-security.md](docs/tool-security.md).
+
+---
+
+## CLI Verification Commands
+
+All core engine features remain directly executable via CLI from the project root:
 
 ```powershell
-# Backend + FastAPI + Engine Pytest Suite
+# 1. Dataset validation & deterministic hashing
+python -m eval_platform.datasets data/datasets/sample_eval.jsonl
+
+# 2. Provider test (mock or OpenRouter)
+python -m eval_platform.providers --prompt "What does HTTP 201 mean?" --prompt-version v1
+python -m eval_platform.providers.openrouter_test --role main
+
+# 3. Local TF-IDF RAG query & abstention test
+python -m eval_platform.rag --question "What does HTTP 201 mean?"
+python -m eval_platform.rag --question "What is the orbital period of Neptune in Earth years?"
+
+# 4. Allowlisted tool execution & rejection demo
+python -m eval_platform.tools --tool calculator --args '{"operation": "add", "a": 12, "b": 8}'
+python -m eval_platform.tools --tool shell --args '{"command": "whoami"}'
+
+# 5. Deterministic evaluation, judge & calibration (add --persist to store in SQLite)
+python -m eval_platform.evaluation --dataset data/datasets/phase5_eval.jsonl --persist
+python -m eval_platform.judge evaluate --question "What does HTTP 201 mean?" --context "201 Created creates a new resource." --answer "HTTP 201 Created indicates resource creation."
+python -m eval_platform.judge calibrate --dataset data/datasets/judge_calibration.jsonl --output reports/judge_calibration.json
+
+# 6. Metrics & benchmark comparison
+python -m eval_platform.metrics evaluate --input reports/<run_id>.jsonl --dataset data/datasets/phase5_eval.jsonl --output-dir reports --prefix metrics_report
+python -m eval_platform.metrics compare --baseline reports/<base>.jsonl --candidate reports/<cand>.jsonl --output-dir reports --prefix compare_report
+
+# 7. Safety & Intelligence suites
+python -m eval_platform.safety run --dataset data/datasets/safety_adversarial.jsonl --persist
+python -m eval_platform.intelligence regression --baseline <RUN_1> --candidate <RUN_2>
+python -m eval_platform.intelligence failures --run-id <RUN_1>
+python -m eval_platform.intelligence metamorphic --dataset data/datasets/sample_eval.jsonl --max-cases 3 --persist
+python -m eval_platform.intelligence confidence --dataset data/datasets/confidence_calibration.jsonl
+python -m eval_platform.intelligence multiturn --dataset data/datasets/safety_multiturn.jsonl --persist
+
+# 8. SQLite run history & report export
+python -m eval_platform.storage runs list
+python -m eval_platform.storage reports export --run-id <RUN_ID> --output-dir reports/exported
+```
+
+---
+
+## Automated Tests & Build
+
+```powershell
+# Python unit, workflow, storage, intelligence & FastAPI integration suite (offline; zero live API calls)
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend Vitest + TypeScript + Production Vite Build
+# Opt-in live OpenRouter smoke test (requires RUN_LIVE_OPENROUTER_TESTS=1 and OPENROUTER_API_KEY)
+$env:RUN_LIVE_OPENROUTER_TESTS="1"
+.\.venv\Scripts\python.exe -m pytest tests/live/test_openrouter_live.py
+
+# Frontend Vitest suite + TypeScript typecheck + production Vite bundle
 cd frontend
 npm test
 npm run build
 ```
 
-See [MIGRATION_PLAN.md](MIGRATION_PLAN.md), [FEATURE_MATRIX.md](FEATURE_MATRIX.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/API.md](docs/API.md) for complete documentation and multi-user cloud deployment hardening requirements.
+Verified baseline:
+- **Pytest:** `121 passed, 1 skipped` (`tests/live/test_openrouter_live.py` skipped by default without live opt-in env vars).
+- **Vitest:** `3 passed` (`frontend/src/App.test.tsx`).
+
+---
+
+## Optional Docker Backend Deployment
+
+```powershell
+docker build -t ai-eval-studio-api .
+docker run -p 8000:8000 -e PROVIDER_MODE=mock ai-eval-studio-api
+```
+
+---
+
+## Known Limitations
+
+- **Synthetic Datasets & Sample Size:** Built-in benchmarks (`17` deterministic eval cases, `10` judge calibration rows, `34` safety probes, `6` multi-turn scenarios) verify evaluation mechanics and regression gates—not statistical generalization or comprehensive production security coverage.
+- **Regex/Heuristic Safety Detectors:** Pattern-based detectors cannot prevent novel paraphrases, obfuscated payloads, or adaptive multi-turn exploits (`saf-007` and `saf-015` intentionally demonstrate detection false negatives). Passing synthetic tests does not guarantee immunity to real-world attacks.
+- **Local TF-IDF RAG & Heuristic Metamorphic Matching:** Local retrieval uses pure-Python TF-IDF cosine similarity (not dense embedding vectors), and metamorphic consistency uses lexical/polarity heuristics plus optional judge scoring rather than trained NLI models.
+- **Single-Node Ephemeral Storage:** `SessionCredentialStore` and background `/api/jobs/{job_id}` tracking live in single-process memory, and single-file SQLite (`data/eval_runs.sqlite3`) is suited for local or single-instance deployments. Multi-worker cloud production requires user authentication, encrypted credential storage, and managed PostgreSQL + object storage.
+
+---
+
+## Additional Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture, data flows, and security boundaries
+- [FEATURE_MATRIX.md](FEATURE_MATRIX.md) — Implementation status and limitations per feature
+- [MIGRATION_PLAN.md](MIGRATION_PLAN.md) — React + FastAPI migration design and invariants
+- [docs/API.md](docs/API.md) — FastAPI endpoint reference and deployment hardening checklist
+- [docs/threat-model.md](docs/threat-model.md) — OWASP LLM Top 10 & MITRE ATLAS mapping
+- [docs/tool-security.md](docs/tool-security.md) — Tool execution trust boundary and least privilege
+- [docs/experiment-tracking.md](docs/experiment-tracking.md) — Experiments, runs, and regression comparisons
