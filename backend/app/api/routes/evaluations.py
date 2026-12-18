@@ -29,7 +29,9 @@ from backend.app.schemas import (
     JudgeRunRequest,
     PairwiseJudgeRequest,
     RagEvaluateRequest,
+    RepeatedEvalRequest,
 )
+from eval_platform.evaluation import EvaluationRunner, run_repeated_evaluation
 from eval_platform.judge import JudgeInput, JudgeResult, create_judge
 from eval_platform.rag import RAGService
 
@@ -168,6 +170,23 @@ def run_evaluation(
         dataset_summary=summary.model_dump(mode="json"),
         stored_run=stored.model_dump(mode="json") if stored else None,
     )
+
+
+@router.post("/evaluations/repeated")
+def run_repeated_eval(payload: RepeatedEvalRequest, request: Request):
+    """Run an evaluation dataset N>=2 times to measure variance and case flakiness."""
+    ctx = resolve_session_context(request)
+    ds_path = resolve_dataset_path(payload.dataset_name)
+    settings = build_override_settings(
+        provider_mode=payload.provider_mode,
+        llm_model=payload.model_name,
+        session_ctx=ctx,
+    )
+    runner = EvaluationRunner.from_settings(settings)
+    rep = run_repeated_evaluation(
+        runner, ds_path, repeats=payload.repeats, save_results=False
+    )
+    return {"repeated_summary": rep.model_dump(mode="json")}
 
 
 @router.get("/evaluations/{run_id}")

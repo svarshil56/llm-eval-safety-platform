@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from eval_platform.metrics.statistics import SignificanceResult, mcnemar_significance
 from eval_platform.storage import (
     HistoricalComparison,
     IncompatibleComparisonError,
@@ -61,6 +62,8 @@ class RegressionThresholds(BaseModel):
     max_new_failures: int = Field(default=0, ge=0)
     review_on_incompatible_dataset: bool = True
     review_on_minor_latency_or_config_shift: bool = True
+    require_statistical_significance: bool = False
+    significance_alpha: float = Field(default=0.05, gt=0.0, lt=1.0)
 
 
 class PairedCaseComparison(BaseModel):
@@ -121,6 +124,7 @@ class RegressionReport(BaseModel):
     p95_latency_delta_ms: float | None = None
     judge_deltas: JudgeDimensionDeltas | None = None
     safety_deltas: SafetyRunComparison | None = None
+    significance: SignificanceResult | None = None
 
     matched_case_count: int = Field(ge=0)
     newly_failing_ids: list[str] = Field(default_factory=list)
@@ -337,6 +341,22 @@ def run_regression_analysis(
             "Dataset or paired-case set differs between runs; review unmatched records before trusting deltas."
         )
 
+    sig = mcnemar_significance(
+        len(buckets["newly_failing"]),
+        len(buckets["fixed"]),
+        alpha=cfg.significance_alpha,
+    )
+    if (
+        cfg.require_statistical_significance
+        and fail_reasons
+        and sig.significant is not True
+    ):
+        review_reasons.append(
+            f"Threshold breach detected, but McNemar exact test is not statistically significant ({sig.note}) — flagged for REVIEW rather than FAIL."
+        )
+        review_reasons.extend(fail_reasons)
+        fail_reasons = []
+
     decision, reasons = _resolve_decision(fail_reasons, review_reasons)
     matched_count = (
         len(buckets["newly_failing"])
@@ -361,6 +381,7 @@ def run_regression_analysis(
         mean_latency_delta_ms=mean_lat_delta,
         p95_latency_delta_ms=p95_delta,
         judge_deltas=judge_deltas,
+        significance=sig,
         matched_case_count=matched_count,
         newly_failing_ids=buckets["newly_failing"],
         fixed_ids=buckets["fixed"],

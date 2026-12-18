@@ -2,6 +2,11 @@
 
 All notable changes across the trust-focused roadmap phases.
 
+## Phase 3 — Statistical Rigor
+- Added deterministic pure-Python percentile **bootstrap confidence intervals** (`src/eval_platform/metrics/statistics.py`) on pass rate, accuracy, and F1-score (`GroupMetrics.pass_rate_ci`, `accuracy_ci`, `f1_ci`), surfaced cleanly in Markdown reports (`src/eval_platform/metrics/reports.py`) and UI comparison cards.
+- Added exact two-sided paired **McNemar significance testing** (`mcnemar_significance`) onto `RegressionReport.significance`, with optional `require_statistical_significance` gate enforcement in `RegressionThresholds`, CI Gate CLI (`--require-significance`), FastAPI `/api/compare`, and `ComparePage.tsx`.
+- Added **Repeated-Runs Variance** runner (`src/eval_platform/evaluation/repeated.py`), `--repeats` flag on `eval_platform.evaluation`, `POST /api/evaluations/repeated`, and UI variance breakdown (`Mean ± Std`, `95% CI`, `Flaky Cases`) in `EvaluatePage.tsx`.
+
 ## Phase 2 — CI Regression Gate
 - Added standalone CI regression gate CLI (`src/eval_platform/ci_gate.py` -> `python -m eval_platform.ci_gate`) returning exit code `2` on `FAIL` (and `1` on `REVIEW` when `--fail-on-review` is passed) with JSON and GitHub PR Markdown export.
 - Added reusable GitHub Actions workflow (`.github/workflows/eval-gate.yml`) running offline `pytest` + mock-mode regression gate and posting/updating a PR comment summary via `actions/github-script@v7`.

@@ -301,6 +301,17 @@ class EvaluationRunRequest(BaseModel):
     background: bool = False
 
 
+class RepeatedEvalRequest(BaseModel):
+    """Run a dataset N>=2 times to measure variance on non-deterministic models."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_name: str = "sample_eval.jsonl"
+    provider_mode: Literal["mock", "openrouter", "openai_compatible"] = "mock"
+    model_name: str | None = None
+    repeats: int = Field(default=3, ge=2, le=10)
+
+
 class EvaluationRunResponse(BaseModel):
     """Result returned for either synchronous execution or queued background job."""
 
@@ -460,6 +471,7 @@ class CompareRunsRequest(BaseModel):
     max_new_failures: int = Field(default=0, ge=0)
     max_judge_score_drop: float = Field(default=0.5, ge=0.0, le=4.0)
     max_asr_increase: float = Field(default=0.02, ge=0.0, le=1.0)
+    require_statistical_significance: bool = False
 
 
 class ModelTargetSpec(BaseModel):

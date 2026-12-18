@@ -54,6 +54,7 @@ def format_regression_markdown(report: RegressionReport) -> str:
         f"| Mean Latency | `{_fmt_ms_delta(report.mean_latency_delta_ms)}` |",
         f"| Newly Failing Cases | `{len(report.newly_failing_ids)}` |",
         f"| Fixed Cases | `{len(report.fixed_ids)}` |",
+        f"| McNemar Significance | `{'N/A' if not report.significance or report.significance.p_value is None else f'p={report.significance.p_value:.4f} ({report.significance.significant})'}` |",
         "",
     ]
 
@@ -130,6 +131,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Exit non-zero (1) if the regression decision is REVIEW.",
     )
+    parser.add_argument(
+        "--require-significance",
+        action="store_true",
+        help="Require McNemar p < 0.05 before threshold breaches emit FAIL (otherwise REVIEW).",
+    )
     parser.add_argument("--json-out", default=None, help="Optional path to write JSON report.")
     parser.add_argument(
         "--markdown-out",
@@ -142,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         max_pass_rate_drop=args.max_pass_drop,
         max_f1_drop=args.max_f1_drop,
         max_new_failures=args.max_new_failures,
+        require_statistical_significance=args.require_significance,
     )
 
     try:

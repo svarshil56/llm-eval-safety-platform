@@ -10,6 +10,7 @@ from pathlib import Path
 
 from eval_platform.config import get_settings
 from eval_platform.datasets import DatasetValidationError
+from eval_platform.evaluation.repeated import run_repeated_evaluation
 from eval_platform.evaluation.runner import EvaluationRunner
 from eval_platform.providers import ProviderError
 from eval_platform.rag import DocumentLoadError
@@ -61,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Request token logprobs from supporting real providers for confidence calibration.",
     )
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help="Run dataset N times (>=2 measures variance and case flakiness).",
+    )
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -76,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=Path(args.output_dir),
             enable_logprobs=args.logprobs,
         )
+        if args.repeats >= 2:
+            rep_summary = run_repeated_evaluation(
+                runner, args.dataset, repeats=args.repeats, save_results=False
+            )
+            print(rep_summary.model_dump_json(indent=2))
+            return 0
         summary = runner.run(args.dataset, save_results=True)
         persisted_db: str | None = None
         if args.persist:

@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from eval_platform.metrics.statistics import ConfidenceInterval
+
 
 class RecordOutcomeStatus(str, Enum):
     """Normalized execution status for an evaluation record."""
@@ -104,6 +106,9 @@ class GroupMetrics(BaseModel):
     excluded_from_classification: int = Field(ge=0)
     unlabeled_completed_examples: int = Field(ge=0)
     pass_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    pass_rate_ci: ConfidenceInterval | None = None
+    accuracy_ci: ConfidenceInterval | None = None
+    f1_ci: ConfidenceInterval | None = None
     average_score: float | None = Field(default=None, ge=0.0, le=1.0)
     classification: ClassificationMetrics
     latency: LatencyStats

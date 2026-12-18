@@ -1,5 +1,10 @@
 """Deterministic evaluation runner and scorers."""
 
+from eval_platform.evaluation.repeated import (
+    RepeatedRunsSummary,
+    RepeatedRunSlice,
+    run_repeated_evaluation,
+)
 from eval_platform.evaluation.runner import (
     DefaultEvalApplication,
     EvaluatedApplication,
@@ -36,10 +41,13 @@ __all__ = [
     "EvaluationRunner",
     "ExactMatchScorer",
     "JsonSchemaScorer",
+    "RepeatedRunSlice",
+    "RepeatedRunsSummary",
     "RequiredFactsScorer",
     "ScorerConfigError",
     "ScorerResult",
     "ToolUsageScorer",
     "build_default_scorers",
+    "run_repeated_evaluation",
     "save_run_results",
 ]

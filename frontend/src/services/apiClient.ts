@@ -127,6 +127,16 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  runRepeatedEvaluation: (payload: {
+    dataset_name: string;
+    provider_mode: ProviderMode;
+    model_name?: string;
+    repeats: number;
+  }) =>
+    request<{ repeated_summary: Record<string, unknown> }>("/api/evaluations/repeated", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   getJobStatus: (jobId: string) => request<JobRecord>(`/api/jobs/${encodeURIComponent(jobId)}`),
 
   runRagEvaluate: (payload: {

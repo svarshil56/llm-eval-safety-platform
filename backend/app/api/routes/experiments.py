@@ -193,6 +193,7 @@ def compare_runs(payload: CompareRunsRequest, db_path: str | None = Query(defaul
             max_new_failures=payload.max_new_failures,
             max_judge_score_drop=payload.max_judge_score_drop,
             max_asr_increase=payload.max_asr_increase,
+            require_statistical_significance=payload.require_statistical_significance,
             db_path=db_path,
         )
     return {

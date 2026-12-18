@@ -75,6 +75,7 @@ export function ComparePage() {
   const options = runsData?.exportable_options ?? [];
   const [baselineId, setBaselineId] = useState("");
   const [candidateId, setCandidateId] = useState("");
+  const [requireSig, setRequireSig] = useState(false);
   const [result, setResult] = useState<{
     comparison: Record<string, unknown>;
     regression: Record<string, unknown> | null;
@@ -129,6 +130,7 @@ export function ComparePage() {
         baseline_run_id: baselineId,
         candidate_run_id: candidateId,
         include_regression_gate: true,
+        require_statistical_significance: requireSig,
       }),
     onSuccess: (resp) => setResult(resp),
   });
@@ -442,21 +444,32 @@ export function ComparePage() {
                   </Alert>
                 )}
 
-                <Button
-                  variant="primary"
-                  disabled={!baselineId || !candidateId || compareMutation.isPending}
-                  onClick={() => compareMutation.mutate()}
-                >
-                  {compareMutation.isPending ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Comparing Runs...
-                    </>
-                  ) : (
-                    <>
-                      <GitCompare className="h-4 w-4" /> Compare Baseline vs. Candidate
-                    </>
-                  )}
-                </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={requireSig}
+                      onChange={(e) => setRequireSig(e.target.checked)}
+                      className="rounded border-zinc-300 text-zinc-900 accent-zinc-900"
+                    />
+                    Require paired McNemar statistical significance (p &lt; 0.05) before FAIL
+                  </label>
+                  <Button
+                    variant="primary"
+                    disabled={!baselineId || !candidateId || compareMutation.isPending}
+                    onClick={() => compareMutation.mutate()}
+                  >
+                    {compareMutation.isPending ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> Comparing Runs...
+                      </>
+                    ) : (
+                      <>
+                        <GitCompare className="h-4 w-4" /> Compare Baseline vs. Candidate
+                      </>
+                    )}
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -476,8 +489,8 @@ export function ComparePage() {
                 <Card>
                   <CardContent className="p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-zinc-900">
                           Regression Gate Decision:
                         </span>
                         <Badge
@@ -491,6 +504,18 @@ export function ComparePage() {
                         >
                           {String(reg.decision)}
                         </Badge>
+                        {Boolean(reg.significance) && (
+                          <Badge variant="neutral">
+                            {(() => {
+                              const sig = reg.significance as Record<string, unknown>;
+                              return sig.p_value !== null && sig.p_value !== undefined
+                                ? `McNemar p=${Number(sig.p_value).toFixed(4)} (${
+                                    sig.significant ? "Significant" : "Not sig."
+                                  })`
+                                : "McNemar p=N/A";
+                            })()}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-slate-600">
                         {(reg.decision_reasons as string[] | undefined)?.join(" · ") ||
@@ -517,16 +542,26 @@ export function ComparePage() {
                   <StatCard
                     label="Baseline Pass Rate"
                     value={formatPercent(baselineSum.pass_rate as number | null)}
-                    hint={`${String(baselineSum.total_examples ?? 0)} cases`}
+                    hint={(() => {
+                      const ci = baselineSum.pass_rate_ci as Record<string, number> | null | undefined;
+                      return ci
+                        ? `95% CI [${(ci.lower * 100).toFixed(1)}%, ${(ci.upper * 100).toFixed(1)}%] · ${String(baselineSum.total_examples ?? 0)} cases`
+                        : `${String(baselineSum.total_examples ?? 0)} cases`;
+                    })()}
                   />
                   <StatCard
                     label="Candidate Pass Rate"
                     value={formatPercent(candidateSum.pass_rate as number | null)}
-                    hint={`Delta: ${
-                      deltaSum?.pass_rate_delta !== null && deltaSum?.pass_rate_delta !== undefined
-                        ? `${(Number(deltaSum.pass_rate_delta) * 100).toFixed(1)}%`
-                        : "N/A"
-                    }`}
+                    hint={(() => {
+                      const ci = candidateSum.pass_rate_ci as Record<string, number> | null | undefined;
+                      const deltaText =
+                        deltaSum?.pass_rate_delta !== null && deltaSum?.pass_rate_delta !== undefined
+                          ? `${(Number(deltaSum.pass_rate_delta) * 100).toFixed(1)}%`
+                          : "N/A";
+                      return ci
+                        ? `95% CI [${(ci.lower * 100).toFixed(1)}%, ${(ci.upper * 100).toFixed(1)}%] · Δ ${deltaText}`
+                        : `Delta: ${deltaText}`;
+                    })()}
                     tone="brand"
                   />
                   <StatCard

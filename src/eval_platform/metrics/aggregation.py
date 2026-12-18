@@ -9,6 +9,11 @@ from eval_platform.evaluation.schemas import CaseResult, EvaluationRunSummary
 from eval_platform.judge.schemas import CalibrationReport
 from eval_platform.metrics.classification import compute_classification_metrics
 from eval_platform.metrics.latency import compute_latency_stats
+from eval_platform.metrics.statistics import (
+    compute_accuracy_ci,
+    compute_f1_ci,
+    compute_pass_rate_ci,
+)
 from eval_platform.metrics.schemas import (
     CalibrationMetricsSummary,
     DimensionCalibrationMetrics,
@@ -122,6 +127,14 @@ def aggregate_group(
     classification = compute_classification_metrics(
         expected_outcomes, predicted_outcomes
     )
+    completed_bools = [
+        r.predicted_passed
+        for r in completed
+        if r.predicted_passed is not None
+    ]
+    pass_rate_ci = compute_pass_rate_ci(completed_bools)
+    accuracy_ci = compute_accuracy_ci(expected_outcomes, predicted_outcomes)
+    f1_ci = compute_f1_ci(expected_outcomes, predicted_outcomes)
     latency = compute_latency_stats([r.latency_ms for r in records])
 
     return GroupMetrics(
@@ -135,6 +148,9 @@ def aggregate_group(
         excluded_from_classification=excluded_from_classification,
         unlabeled_completed_examples=unlabeled_completed,
         pass_rate=pass_rate,
+        pass_rate_ci=pass_rate_ci,
+        accuracy_ci=accuracy_ci,
+        f1_ci=f1_ci,
         average_score=average_score,
         classification=classification,
         latency=latency,

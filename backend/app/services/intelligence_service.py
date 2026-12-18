@@ -47,6 +47,7 @@ def run_regression_service(
     max_new_failures: int = 0,
     max_judge_score_drop: float = 0.5,
     max_asr_increase: float = 0.02,
+    require_statistical_significance: bool = False,
     db_path: str | Path | None = None,
 ) -> RegressionReport:
     """Run automated regression gate analysis between two persisted SQLite runs."""
@@ -56,6 +57,7 @@ def run_regression_service(
         max_new_failures=max_new_failures,
         max_judge_score_drop=max_judge_score_drop,
         max_asr_increase=max_asr_increase,
+        require_statistical_significance=require_statistical_significance,
     )
     return run_regression_analysis(
         storage,

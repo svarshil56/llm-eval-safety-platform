@@ -206,22 +206,39 @@ def render_metrics_markdown(report: MetricsReport) -> str:
         f"- **Errored / Skipped:** {overall.errored_examples} / {overall.skipped_examples}",
         f"- **Excluded from Classification:** {overall.excluded_from_classification} "
         f"(unlabeled completed: {overall.unlabeled_completed_examples})",
-        f"- **Pass Rate:** {_fmt_pct(overall.pass_rate)}",
+        f"- **Pass Rate:** {_fmt_pct(overall.pass_rate)}"
+        + (
+            f" (95% CI: [{overall.pass_rate_ci.lower * 100:.1f}%, {overall.pass_rate_ci.upper * 100:.1f}%])"
+            if overall.pass_rate_ci is not None
+            else ""
+        ),
         f"- **Average Deterministic Score:** {_fmt_num(overall.average_score)}",
         "",
         "## Classification Metrics",
         f"- **Positive Class:** {cm.positive_label}",
         f"- **Negative Class:** {cm.negative_label}",
         "",
-        "| Metric | Value |",
-        "| --- | --- |",
-        f"| Labeled Examples | {cls.labeled_examples} |",
-        f"| TP / TN / FP / FN | {cm.tp} / {cm.tn} / {cm.fp} / {cm.fn} |",
-        f"| Precision | {_fmt_num(cls.precision)} |",
-        f"| Recall | {_fmt_num(cls.recall)} |",
-        f"| F1-Score | {_fmt_num(cls.f1_score)} |",
-        f"| Accuracy | {_fmt_num(cls.accuracy)} |",
-        f"| Specificity | {_fmt_num(cls.specificity)} |",
+        "| Metric | Value | 95% Bootstrap CI |",
+        "| --- | --- | --- |",
+        f"| Labeled Examples | {cls.labeled_examples} | — |",
+        f"| TP / TN / FP / FN | {cm.tp} / {cm.tn} / {cm.fp} / {cm.fn} | — |",
+        f"| Precision | {_fmt_num(cls.precision)} | — |",
+        f"| Recall | {_fmt_num(cls.recall)} | — |",
+        f"| F1-Score | {_fmt_num(cls.f1_score)} | "
+        + (
+            f"[{overall.f1_ci.lower:.3f}, {overall.f1_ci.upper:.3f}]"
+            if overall.f1_ci is not None
+            else "N/A"
+        )
+        + " |",
+        f"| Accuracy | {_fmt_num(cls.accuracy)} | "
+        + (
+            f"[{overall.accuracy_ci.lower:.3f}, {overall.accuracy_ci.upper:.3f}]"
+            if overall.accuracy_ci is not None
+            else "N/A"
+        )
+        + " |",
+        f"| Specificity | {_fmt_num(cls.specificity)} | — |",
         "",
         "## Latency Statistics (Recorded Test Runs)",
         f"- **Samples / Missing:** {lat.sample_count} / {lat.missing_count}",

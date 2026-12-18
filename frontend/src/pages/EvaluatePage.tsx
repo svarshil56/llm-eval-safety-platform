@@ -157,6 +157,8 @@ export function EvaluatePage() {
   const [confirmLiveDs, setConfirmLiveDs] = useState(false);
   const [activeJob, setActiveJob] = useState<JobRecord | null>(null);
   const [dsSummary, setDsSummary] = useState<DatasetEvalSummary | null>(null);
+  const [dsRepeats, setDsRepeats] = useState<number>(1);
+  const [repSummary, setRepSummary] = useState<Record<string, unknown> | null>(null);
   const [caseFilter, setCaseFilter] = useState<"all" | "passed" | "failed">("all");
 
   // Judge & Calibration state
@@ -307,6 +309,17 @@ export function EvaluatePage() {
         persist: true,
       }),
     onSuccess: (resp) => setMetaResult(resp.report),
+  });
+
+  const repeatedMutation = useMutation({
+    mutationFn: () =>
+      apiClient.runRepeatedEvaluation({
+        dataset_name: selectedDataset,
+        provider_mode: dsProviderMode,
+        model_name: dsProviderMode === "mock" ? undefined : dsModelName || undefined,
+        repeats: dsRepeats,
+      }),
+    onSuccess: (resp) => setRepSummary(resp.repeated_summary),
   });
 
   const toggleScorer = (name: string) => {
@@ -803,6 +816,19 @@ export function EvaluatePage() {
                     ))}
                   </Select>
                 </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Repeats (Variance Check)
+                  </label>
+                  <Select
+                    value={String(dsRepeats)}
+                    onChange={(e) => setDsRepeats(Number(e.target.value) || 1)}
+                  >
+                    <option value="1">1 Run (Standard)</option>
+                    <option value="3">3 Repeats (Variance + CI)</option>
+                    <option value="5">5 Repeats (Variance + CI)</option>
+                  </Select>
+                </div>
                 {dsProviderMode !== "mock" && (
                   <div>
                     <label className="mb-1.5 block text-xs font-medium text-slate-700">
@@ -847,7 +873,20 @@ export function EvaluatePage() {
                       Capture token logprobs (supporting real APIs)
                     </label>
                   )}
-                  {dsProviderMode !== "mock" && (
+                  <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                    Repeats (Variance Check)
+                  </label>
+                  <Select
+                    value={String(dsRepeats)}
+                    onChange={(e) => setDsRepeats(Number(e.target.value) || 1)}
+                  >
+                    <option value="1">1 Run (Standard)</option>
+                    <option value="3">3 Repeats (Variance + CI)</option>
+                    <option value="5">5 Repeats (Variance + CI)</option>
+                  </Select>
+                </div>
+                {dsProviderMode !== "mock" && (
                     <label className="flex items-center gap-2 text-xs font-medium text-amber-800 cursor-pointer">
                       <input
                         type="checkbox"
@@ -860,27 +899,51 @@ export function EvaluatePage() {
                   )}
                 </div>
 
-                <Button
-                  variant="primary"
-                  disabled={
-                    datasetMutation.isPending ||
-                    (dsProviderMode !== "mock" && !confirmLiveDs) ||
-                    (activeJob?.status === "running" || activeJob?.status === "queued")
-                  }
-                  onClick={() => datasetMutation.mutate()}
-                >
-                  {activeJob?.status === "running" || activeJob?.status === "queued" ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> {activeJob.progress_message}
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-4 w-4" /> Start Dataset Run
-                    </>
+                <div className="flex flex-wrap gap-2">
+                  {dsRepeats >= 2 && (
+                    <Button
+                      variant="outline"
+                      disabled={
+                        repeatedMutation.isPending || (dsProviderMode !== "mock" && !confirmLiveDs)
+                      }
+                      onClick={() => repeatedMutation.mutate()}
+                    >
+                      {repeatedMutation.isPending ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" /> Running {dsRepeats}x Variance...
+                        </>
+                      ) : (
+                        <>Measure Variance ({dsRepeats}x)</>
+                      )}
+                    </Button>
                   )}
-                </Button>
+                  <Button
+                    variant="primary"
+                    disabled={
+                      datasetMutation.isPending ||
+                      (dsProviderMode !== "mock" && !confirmLiveDs) ||
+                      (activeJob?.status === "running" || activeJob?.status === "queued")
+                    }
+                    onClick={() => datasetMutation.mutate()}
+                  >
+                    {activeJob?.status === "running" || activeJob?.status === "queued" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> {activeJob.progress_message}
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4" /> Start Dataset Run
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
 
+              {repeatedMutation.isError && (
+                <Alert variant="error" title="Variance evaluation failed">
+                  {(repeatedMutation.error as Error).message}
+                </Alert>
+              )}
               {datasetMutation.isError && (
                 <Alert variant="error" title="Dataset run submission failed">
                   {(datasetMutation.error as Error).message}
@@ -893,6 +956,50 @@ export function EvaluatePage() {
               )}
             </CardContent>
           </Card>
+
+          {repSummary && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Repeated-Runs Variance Summary ({String(repSummary.repeats)}x)</CardTitle>
+                <CardDescription>
+                  Measures model pass-rate stability and per-case flakiness across repeated runs.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <StatCard
+                  label="Mean Pass Rate"
+                  value={formatPercent(repSummary.pass_rate_mean as number | null)}
+                  hint={`Std dev: ${
+                    repSummary.pass_rate_std !== null && repSummary.pass_rate_std !== undefined
+                      ? `${(Number(repSummary.pass_rate_std) * 100).toFixed(2)}%`
+                      : "N/A"
+                  }`}
+                  tone="brand"
+                />
+                <StatCard
+                  label="Range (Min – Max)"
+                  value={`${formatPercent(repSummary.pass_rate_min as number | null)} – ${formatPercent(
+                    repSummary.pass_rate_max as number | null
+                  )}`}
+                />
+                <StatCard
+                  label="95% Bootstrap CI"
+                  value={(() => {
+                    const ci = repSummary.pass_rate_ci as Record<string, number> | null | undefined;
+                    return ci ? `[${(ci.lower * 100).toFixed(1)}%, ${(ci.upper * 100).toFixed(1)}%]` : "N/A";
+                  })()}
+                />
+                <StatCard
+                  label="Flaky Cases"
+                  value={String((repSummary.flaky_case_ids as unknown[] | undefined)?.length ?? 0)}
+                  hint={
+                    (repSummary.flaky_case_ids as string[] | undefined)?.join(", ") ||
+                    "0 flipped cases"
+                  }
+                />
+              </CardContent>
+            </Card>
+          )}
 
           {dsSummary && (
             <Card>
